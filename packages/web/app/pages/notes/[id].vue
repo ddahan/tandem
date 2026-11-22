@@ -512,6 +512,7 @@ async function remove() {
 }
 
 const favorites = useFavorites()
+const finder = useReveal()
 const moreItems = computed<DropdownMenuItem[][]>(() => [
   ...(favorites.enabled.value
     ? [
@@ -553,6 +554,15 @@ const moreItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-lucide-folder-tree',
       onSelect: () => void navigator.clipboard.writeText(notePath.value),
     },
+    ...(finder.available.value
+      ? [
+          {
+            label: 'Open in Finder',
+            icon: 'i-lucide-folder-open',
+            onSelect: () => void finder.reveal(id.value),
+          },
+        ]
+      : []),
   ],
   [
     {

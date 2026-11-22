@@ -44,6 +44,8 @@ export interface ServerOptions {
    * (the Keychain). The standalone app's; without it, Settings says backups aren't offered.
    */
   backup?: { stateDir: string; secrets: SecretStore }
+  /** Shows a file in Finder (the standalone app's on a Mac; see ApiOptions.reveal). */
+  reveal?: (path: string) => Promise<void>
 }
 
 const README = `# Tandem internal folder
@@ -134,6 +136,7 @@ export async function startServer(options: ServerOptions): Promise<{ stop(): Pro
         allowedHosts: options.allowedHosts,
         extensionDir: options.extensionDir,
         backups,
+        reveal: options.reveal,
       }).fetch,
       port,
       hostname,

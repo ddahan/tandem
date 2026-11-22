@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { OWNER } from '@tandem/shared'
 import { createApp } from '../src/app.ts'
@@ -245,5 +247,27 @@ describe('API', () => {
     expect(await (await client.agenda.feeds.$get()).json()).toMatchObject([{ color: 'red' }])
     await client.agenda.feeds[':id'].$delete({ param: { id: feed.id } })
     expect(await (await client.agenda.feeds.$get()).json()).toEqual([])
+  })
+
+  it('shows a note in Finder when the app can, its folder when it has no file yet', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const page = await vault.createPage({ title: 'Shown', content: 'Text.', author: OWNER })
+    const blank = await vault.createPage({ title: 'Blank', author: OWNER })
+
+    const without = createApp(vault)
+    expect(await (await without.request('/api/reveal')).json()).toEqual({ available: false })
+    const refused = await without.request(`/api/nodes/${page.id}/reveal`, { method: 'POST' })
+    expect(refused.status).toBe(400)
+
+    const revealed: string[] = []
+    const app = createApp(vault, { reveal: async (path) => void revealed.push(path) })
+    expect(await (await app.request('/api/reveal')).json()).toEqual({ available: true })
+    await app.request(`/api/nodes/${page.id}/reveal`, { method: 'POST' })
+    await app.request(`/api/nodes/${blank.id}/reveal`, { method: 'POST' })
+    expect(revealed[0]).toBe(join(dataDir, page.path))
+    expect(revealed[1]!.startsWith(dataDir)).toBe(true)
+    expect(existsSync(revealed[1]!)).toBe(true)
+    const missing = await app.request('/api/nodes/nope/reveal', { method: 'POST' })
+    expect(missing.status).toBe(404)
   })
 })

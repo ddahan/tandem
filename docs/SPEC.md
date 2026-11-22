@@ -664,6 +664,9 @@ why). Docs › Backups explains it all to people; this is the behavior.
     its tab follows (title, icon). The tabs, their order and the recently used ones are kept in
     the browser: opening Tandem on Home shows the tab that was active. Switching notes folders
     closes them all.
+- **Open in Finder** (the note's ⋯ menu, in the standalone app on a Mac; not in Docker, which
+  has no Finder): a Finder window with the note's file selected (a folder's folder; a blank page
+  with no file yet, the folder it will be in).
 - **A note in its own window**, to put two notes side by side: "Open in new window" in a page's
   menu in the tree, in a note tab's menu, and in the note's ⋯ menu opens it in a window of its
   own, as tall as the screen and at most 900px wide. That window shows the note alone: no

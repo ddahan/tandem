@@ -386,6 +386,9 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   `bookmarks`, `agenda`), with a ping every 25 s.
 - `/api/bookmarks…`: the bookmarks (above); `/api/extension`: the extension's folder, when the
   app has one (the standalone app's `extension/`), for Docs › Browser Extension.
+- `/api/reveal` (whether the app can show files in Finder) and `POST /api/nodes/:id/reveal`
+  (shows the node's file, or the nearest folder on disk): through `ApiOptions.reveal`, which
+  the standalone app gives on macOS (`open -R`); none in Docker.
 - `/files/<path>`: files of the data folder (never hidden ones), with ETag, and a CSP that keeps
   SVG scripts from running.
 - `/mcp` (`api/mcp.ts`): MCP over Streamable HTTP, stateless (one MCP server per request,

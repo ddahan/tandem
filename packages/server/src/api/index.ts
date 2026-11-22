@@ -5,7 +5,7 @@
 // the agent's name; without it, writes are credited to a generic `agent`.
 import { createReadStream, existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { join, normalize } from 'node:path'
+import { dirname, join, normalize } from 'node:path'
 import { Readable } from 'node:stream'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -258,6 +258,11 @@ export interface ApiOptions {
   extensionDir?: string
   /** Backups (the standalone app's; none in Docker). */
   backups?: BackupService
+  /**
+   * Shows a file or folder (absolute path) in the computer's file manager: Finder, for the
+   * standalone app on a Mac. None in Docker (the container has no Finder).
+   */
+  reveal?: (path: string) => Promise<void>
 }
 
 export function createApi(vault: Vault, options: ApiOptions = {}) {
@@ -613,6 +618,18 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
     .patch('/settings', zValidator('json', settingsPatch), async (c) =>
       c.json(await vault.updateSettings(c.req.valid('json'))),
     )
+
+    // --- Open in Finder (the note's ⋯) --------------------------------------------------------
+    .get('/reveal', (c) => c.json({ available: !!options.reveal }))
+    .post('/nodes/:id/reveal', async (c) => {
+      if (!options.reveal) throw new ValidationError('This app can’t show files in Finder')
+      const node = await vault.getNode(c.req.param('id'))
+      // A blank page has no file yet: its folder (the nearest one on disk) shows instead.
+      let target = join(vault.dataDir, node.path)
+      while (target !== vault.dataDir && !existsSync(target)) target = dirname(target)
+      await options.reveal(target)
+      return c.json({ path: target })
+    })
 
     // --- Bookmarks -----------------------------------------------------------------------------
     // Where Chrome loads the extension from (Docs › Browser Extension), when this app has it.

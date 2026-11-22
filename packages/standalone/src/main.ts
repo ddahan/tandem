@@ -1,6 +1,8 @@
 // The standalone Tandem app, run by the computer's Node (built into tandem.mjs, see
 // scripts/build.ts): `tandem serve` runs the app; every other command is the CLI
 // (packages/cli), talking to the running app.
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { processIo, run, USAGE } from '@tandem/cli/cli'
 import { keychainStore } from '@tandem/server/backup'
 import { startServer } from '@tandem/server/server'
@@ -27,6 +29,11 @@ async function serve(args: string[]) {
     // Backups' secrets in the Keychain: a Mac's (the app is installed on Macs).
     backup:
       process.platform === 'darwin' ? { stateDir: home, secrets: keychainStore() } : undefined,
+    // "Open in Finder" (a note's ⋯): `open -R` selects the file in a Finder window.
+    reveal:
+      process.platform === 'darwin'
+        ? async (path) => void (await promisify(execFile)('open', ['-R', path]))
+        : undefined,
     // A first page to play with, in a folder that never had notes.
     welcome: true,
     notesFolder: {
