@@ -32,9 +32,12 @@ services:
     extends: node
     profiles: [dev]
     working_dir: /repo/packages/server
-    command: node --watch-path=src --watch-path=../shared/src src/main.ts
+    # With a fake S3 bucket (in memory) at http://localhost:3013, for Settings › Backup.
+    command: sh -c 'node scripts/fake-s3.ts 3013 & exec node --watch-path=src --watch-path=../shared/src src/main.ts'
     environment:
       PORT: 3011
+      # Backups on, their secrets in a plain file there (the installed app uses the Keychain).
+      TANDEM_BACKUP_DIR: /repo/.data/backup
       TANDEM_DATA_DIR: /repo/.data/notes
       TANDEM_DB_PATH: /repo/.data/db/tandem.db
       # Bind mounts on macOS don't always forward file events to Linux.

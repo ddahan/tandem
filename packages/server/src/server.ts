@@ -5,6 +5,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'
+import type { SecretStore } from './backup/secrets.ts'
+import { BackupService } from './backup/service.ts'
 import type { NotesFolderControl } from './folders.ts'
 import { waitForPort } from './port.ts'
 import { openDatabase } from './db/client.ts'
@@ -37,6 +39,11 @@ export interface ServerOptions {
   allowedHosts?: string[]
   /** Where the Chrome extension is, shown in Docs › Browser Extension (the standalone app's). */
   extensionDir?: string
+  /**
+   * Backups (Settings › Backup): where their settings go (the app's folder) and their secrets
+   * (the Keychain). The standalone app's; without it, Settings says backups aren't offered.
+   */
+  backup?: { stateDir: string; secrets: SecretStore }
 }
 
 const README = `# Tandem internal folder
@@ -83,6 +90,16 @@ export async function startServer(options: ServerOptions): Promise<{ stop(): Pro
 
   const watcher = watchVault(vault, { polling: options.watchPolling ?? false })
 
+  const backups = options.backup
+    ? new BackupService({
+        dataDir,
+        stateDir: options.backup.stateDir,
+        secrets: options.backup.secrets,
+        snapshotDatabase: (target) => database.backup(target),
+      })
+    : undefined
+  backups?.start()
+
   function backup() {
     if (!vault.dirty) return
     vault.dirty = false
@@ -116,6 +133,7 @@ export async function startServer(options: ServerOptions): Promise<{ stop(): Pro
         forbiddenFolders: options.forbiddenFolders,
         allowedHosts: options.allowedHosts,
         extensionDir: options.extensionDir,
+        backups,
       }).fetch,
       port,
       hostname,
@@ -128,6 +146,7 @@ export async function startServer(options: ServerOptions): Promise<{ stop(): Pro
   return {
     async stop() {
       for (const timer of timers) clearInterval(timer)
+      backups?.stop()
       await watcher.close()
       server.close()
       vault.dirty = true

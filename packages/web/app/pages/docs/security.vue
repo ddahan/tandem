@@ -73,7 +73,8 @@ const RISKS: Risk[] = [
   <div class="space-y-10 text-sm">
     <p class="text-muted">
       Tandem keeps your notes as plain Markdown files on your computer, and sends them nowhere:
-      there is no Tandem account and no Tandem server. Who else can read them depends on your
+      there is no Tandem account and no Tandem server. Only backups, once you turn them on, leave
+      it: encrypted, to storage of yours (Docs › Backups). Who else can read them depends on your
       computer and on where your notes folder is. Here is what to turn on, for each of them.
     </p>
 

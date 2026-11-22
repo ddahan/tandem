@@ -237,6 +237,12 @@ const GROUPS: Group[] = [
         text: 'A deleted page waits in the trash with its pages, files and history, and comes back with them. Turned off, deleting asks first, then deletes for good.',
         optional: true,
       },
+      {
+        id: 'backups',
+        icon: 'i-lucide-cloud-upload',
+        title: 'Backups',
+        text: 'In the installed app (Settings › Backup): a backup of the whole notes folder every day, encrypted on your Mac, sent to an S3 bucket of yours, kept 30 days, 12 months and 3 years. The safety check tries it all for real, restore included. Docs › Backups has the details.',
+      },
     ],
   },
   {

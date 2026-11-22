@@ -1,6 +1,7 @@
 // The server's entry point in Docker and in development: options from the environment (see
 // compose.yaml and the Dockerfile), then startServer (server.ts).
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileStore } from './backup/secrets.ts'
 import { startServer } from './server.ts'
 
 const env = process.env
@@ -19,6 +20,14 @@ const app = await startServer({
   allowedHosts: env.TANDEM_ALLOWED_HOSTS?.split(',')
     .map((host) => host.trim())
     .filter(Boolean),
+  // Backups are the standalone app's (Keychain). For development and end-to-end tests only:
+  // TANDEM_BACKUP_DIR turns them on, with their secrets in a plain file there.
+  backup: env.TANDEM_BACKUP_DIR
+    ? {
+        stateDir: resolve(env.TANDEM_BACKUP_DIR),
+        secrets: fileStore(join(resolve(env.TANDEM_BACKUP_DIR), 'secrets.json')),
+      }
+    : undefined,
 })
 
 async function shutdown() {

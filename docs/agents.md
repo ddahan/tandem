@@ -25,6 +25,13 @@ tandem attach "Projects/Roadmap" ./diagram.png --insert
 tandem --help
 ```
 
+**Backups** (the installed app's, set up by the owner in Settings › Backup): `tandem backup`
+(state), `tandem backups` (list), `tandem backup-now`, `tandem backup-check` (the safety check,
+step by step; exit code 1 on a problem), `tandem backup-restore <key>` (into a new folder next
+to the notes folder), and `tandem backup-extract <file> <folder>` (a downloaded backup file,
+without the app; the recovery key in `TANDEM_BACKUP_KEY`). Never ask for, print or store the
+recovery key or the storage's credentials: they are the owner's.
+
 **Files**: notes are plain Markdown in the data folder; editing them directly works (the app
 picks changes up live) but is credited to "External edit" and can't be undone from the app as
 precisely. Prefer MCP or the CLI.

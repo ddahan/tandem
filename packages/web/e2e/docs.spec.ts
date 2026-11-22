@@ -45,6 +45,11 @@ test('opens the Docs from the sidebar, a tab per address', async ({ page }) => {
   await expect(page.getByTestId('security-risk')).toHaveCount(4)
   await expect(page.getByText('Advanced Data Protection').first()).toBeVisible()
 
+  await tabs.getByRole('link', { name: 'Backups' }).click()
+  await expect(page).toHaveURL(/\/docs\/backups$/)
+  await expect(page.getByTestId('docs-backups')).toContainText('"Prefix": "tandem/yearly/"')
+  await expect(page.getByTestId('docs-backups')).toContainText('tandem backup-extract')
+
   await tabs.getByRole('link', { name: 'Shortcuts' }).click()
   await expect(page.getByTestId('shortcut').first()).toBeVisible()
   // In a browser tab: not the keys the browser keeps (features.spec: the app's window).

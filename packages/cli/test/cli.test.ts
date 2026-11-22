@@ -255,3 +255,88 @@ describe('CLI', () => {
     expect((await cli(['read', 'Reading'])).out).toBe('\n')
   })
 })
+
+async function backupSetup() {
+  const { mkdtemp } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { BackupService } = await import('../../server/src/backup/service.ts')
+  const { fileStore } = await import('../../server/src/backup/secrets.ts')
+  const { createFakeS3 } = await import('../../server/scripts/fake-s3.ts')
+  const test = await createTestVault()
+  const fake = createFakeS3()
+  const stateDir = await mkdtemp(join(tmpdir(), 'tandem-cli-backup-'))
+  const backups = new BackupService({
+    dataDir: test.dataDir,
+    stateDir,
+    secrets: fileStore(join(stateDir, 'secrets.json')),
+    snapshotDatabase: (target) => test.database.backup(target),
+    fetch: fake.fetch,
+  })
+  await backups.updateConfig({
+    enabled: true,
+    storage: {
+      endpoint: 'http://localhost:9000',
+      region: 'auto',
+      bucket: 'tandem-test',
+      prefix: 'tandem',
+    },
+  })
+  await backups.setCredentials(fake.options)
+  const { recoveryKey } = await backups.setKey({})
+  const app = createApp(test.vault, { backups })
+  globalThis.fetch = ((...args: Parameters<typeof fetch>) => app.request(...args)) as typeof fetch
+  await test.vault.createPage({ title: 'Kept', content: 'Worth keeping', author: 'owner' })
+  return { ...test, fake, recoveryKey, stateDir }
+}
+
+describe('CLI backups', () => {
+  it('backs up, lists, checks and restores', async () => {
+    const { fake, dataDir, stateDir } = await backupSetup()
+    expect((await cli(['backup'])).out).toMatch(/Backups: on\nLast backup: none/)
+    const made = await cli(['backup-now'])
+    expect(made.out).toMatch(/Backed up: tandem\/yearly\//)
+    const listed = await cli(['backups'])
+    expect(listed.out).toMatch(/yearly .* tandem\/yearly\//)
+    const check = await cli(['backup-check'])
+    expect(check.out).toMatch(/✓ The backup restores: .* identical/)
+    expect(check.out).toMatch(/Result: warning/)
+    expect(check.code).toBe(0)
+    const key = [...fake.objects.keys()][0]!
+    const restored = await cli(['backup-restore', key])
+    expect(restored.out).toContain(`into ${dataDir} restored`)
+    const { rm } = await import('node:fs/promises')
+    await rm(`${dataDir} restored ${key.slice(14, 24)}`, { recursive: true, force: true })
+    await rm(stateDir, { recursive: true, force: true })
+  })
+
+  it('extracts a downloaded backup file without the app', async () => {
+    const { fake, recoveryKey, stateDir } = await backupSetup()
+    await cli(['backup-now'])
+    const object = [...fake.objects.values()][0]!
+    const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const parent = await mkdtemp(join(tmpdir(), 'tandem-cli-extract-'))
+    const target = join(parent, 'restored')
+    let out = ''
+    let err = ''
+    const io: Io = {
+      stdout: (t) => (out += t),
+      stderr: (t) => (err += t),
+      stdin: async () => recoveryKey,
+      stdinBytes: async () => new Uint8Array(),
+      readFile: async () => new Uint8Array(object.body),
+    }
+    expect(await run(['backup-extract', 'file.tandem', target], io, {})).toBe(0)
+    expect(out).toMatch(/Extracted 1 pages/)
+    expect(await readFile(join(target, 'Kept.md'), 'utf8')).toContain('Worth keeping')
+    const wrong = await run(['backup-extract', 'file.tandem', join(parent, 'other')], io, {
+      TANDEM_BACKUP_KEY: 'AAAAA',
+    })
+    expect(wrong).toBe(1)
+    expect(err).toMatch(/not a recovery key/)
+    await rm(parent, { recursive: true, force: true })
+    await rm(stateDir, { recursive: true, force: true })
+  })
+})

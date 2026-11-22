@@ -1,9 +1,11 @@
 // The `tandem` CLI: the same operations as the MCP server, for agents and scripts. It talks
 // to a running Tandem over HTTP (the internal API), so writes go through the app: history,
 // authorship and the search index stay right.
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { parseArgs } from 'node:util'
+import { decodeRecoveryKey, decrypt, extractArchive } from '@tandem/server/backup'
 import { createClient, type Client } from '@tandem/server/client'
 import {
   COLUMN_TYPES,
@@ -41,6 +43,8 @@ export interface Io {
   stdinBytes: () => Promise<Uint8Array>
   /** Reads a file, for `attach` and `--file`. */
   readFile: (path: string) => Promise<Uint8Array>
+  /** Waits (the safety check is followed every half second). */
+  sleep?: (ms: number) => Promise<void>
 }
 
 export const USAGE = `Usage: tandem <command> [arguments] [options]
@@ -102,6 +106,19 @@ Agenda (days' events, kept in Tandem; a day's note shows them; feeds' events are
                                 --repeat …|none, --until …|none; a repeating one: all its days
                                 from today on, or only the day given with --date
   event-delete <event>          delete it; a repeating one from today on, or only --date's day
+
+Backups (the installed app's; Settings › Backup sets them up)
+  backup                        their state: last backup, next one, last safety check
+  backups                       the backups in the bucket, newest first
+  backup-now                    make a backup now
+  backup-check                  run the safety check (a real backup, downloaded, restored in a
+                                temporary folder), each step as it goes; exit code 1 on a problem
+  backup-restore <backup>       restore one (its key, from \`backups\`) into a new folder next to
+                                the notes folder; prints the folder
+  backup-extract <file> <folder>
+                                open a downloaded backup file without the app (another
+                                computer): the recovery key from TANDEM_BACKUP_KEY or standard
+                                input; <folder> must not exist
 
 Options
   --url <url>        Tandem's address (TANDEM_URL, default http://localhost:3864)
@@ -335,7 +352,7 @@ export async function run(
     )
 
   try {
-    await execute(command, args, values, client, io, print)
+    await execute(command, args, values, client, io, print, env)
     return 0
   } catch (error) {
     io.stderr(`Error: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -350,6 +367,7 @@ async function execute(
   client: Client,
   io: Io,
   print: (text: string, data?: unknown) => void,
+  env: Record<string, string | undefined>,
 ): Promise<void> {
   const need = (index: number, what: string): string => {
     const value = args[index]
@@ -368,6 +386,102 @@ async function execute(
   }
 
   switch (command) {
+    case 'backup': {
+      const status = await call(client.backup.$get())
+      if (!status.available) return print(status.reason ?? 'Backups are not available.', status)
+      const lines = [
+        `Backups: ${status.config.enabled ? 'on' : 'off'}`,
+        `Last backup: ${status.lastBackup ? `${formatDateTime(status.lastBackup.at)}, ${formatSize(status.lastBackup.size)} (${status.lastBackup.key})` : 'none'}`,
+        ...(status.lastAttempt?.error
+          ? [
+              `Last try failed: ${formatDateTime(status.lastAttempt.at)}: ${status.lastAttempt.error}`,
+            ]
+          : []),
+        `Next backup: ${status.nextBackupAt ? formatDateTime(status.nextBackupAt) : '—'}`,
+        `Safety check: ${status.lastCheck ? `${status.lastCheck.result} (${formatDateTime(status.lastCheck.at)})` : 'never run'}`,
+        `Encryption key: ${status.keyFingerprint ?? 'none'}${status.keyFingerprint && !status.config.keySavedAt ? ' (recovery kit not confirmed saved)' : ''}`,
+      ]
+      return print(lines.join('\n'), status)
+    }
+    case 'backups': {
+      const entries = await call(client.backup.list.$get())
+      const lines = entries.map(
+        (entry) =>
+          `${formatDateTime(entry.createdAt)}  ${entry.tier.padEnd(7)}  ${formatSize(entry.size).padStart(9)}  ${entry.key}`,
+      )
+      return print(lines.join('\n') || 'No backups yet.', entries)
+    }
+    case 'backup-now': {
+      const entry = await call(client.backup.run.$post())
+      return print(`Backed up: ${entry.key} (${formatSize(entry.size)}, ${entry.tier})`, entry)
+    }
+    case 'backup-check': {
+      await call(client.backup.check.$post())
+      const sleep = io.sleep ?? ((ms: number) => new Promise((done) => setTimeout(done, ms)))
+      const shown = new Set<string>()
+      const marks = { ok: '✓', warning: '!', error: '✗', skipped: '–' } as const
+      for (;;) {
+        const check = await call(client.backup.check.$get())
+        if (!check) throw new CliError('No check running.')
+        for (const step of check.steps) {
+          if (shown.has(step.id) || !(step.status in marks)) continue
+          shown.add(step.id)
+          if (!values.json) {
+            io.stdout(
+              `${marks[step.status as keyof typeof marks]} ${step.title}${step.detail ? `: ${step.detail}` : ''}\n`,
+            )
+          }
+        }
+        if (check.result) {
+          print(`Result: ${check.result}`, check)
+          if (check.result === 'error') throw new CliError('The backups are not safe: see above.')
+          return
+        }
+        await sleep(500)
+      }
+    }
+    case 'backup-restore': {
+      const key = need(0, 'backup (its key, from `tandem backups`)')
+      const restored = await call(client.backup.restore.$post({ json: { key } }))
+      return print(
+        `Restored ${restored.pages} pages (${restored.files} files, all checked) into ${restored.path}`,
+        restored,
+      )
+    }
+    case 'backup-extract': {
+      const file = need(0, 'backup file')
+      const folder = need(1, 'folder to extract into')
+      if (existsSync(folder)) throw new CliError(`${folder} exists: give a new folder.`)
+      const typed = env.TANDEM_BACKUP_KEY ?? (await io.stdin())
+      if (!typed.trim()) {
+        throw new CliError('No recovery key: set TANDEM_BACKUP_KEY or pass it on standard input.')
+      }
+      let key: Buffer
+      try {
+        key = decodeRecoveryKey(typed)
+      } catch (error) {
+        throw new CliError((error as Error).message)
+      }
+      const data = Buffer.from(await io.readFile(file))
+      async function* bytes() {
+        yield data
+      }
+      try {
+        const { manifest, mismatches } = await extractArchive(decrypt(bytes(), key), folder)
+        if (mismatches.length) {
+          throw new CliError(
+            `${mismatches.length} files differ from the backup's list, e.g. ${mismatches[0]}`,
+          )
+        }
+        return print(
+          `Extracted ${manifest.pages} pages (${manifest.files.length} files, all checked) into ${folder}`,
+          { folder, pages: manifest.pages, files: manifest.files.length },
+        )
+      } catch (error) {
+        if (error instanceof CliError) throw error
+        throw new CliError((error as Error).message)
+      }
+    }
     case 'daily': {
       const node = await call(
         client.calendar[':date'].$post({ param: { date: values.date ?? isoDate() } }),

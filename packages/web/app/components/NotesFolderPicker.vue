@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // Picks the notes folder (Settings › General › Notes folder). The server lists folders (a browser can't
 // see paths) and switches: it restarts on the new folder, then the app reloads.
-import { forgetTabs } from '~/composables/useTabs'
 import type { FolderListing } from '@tandem/shared'
 
 const props = defineProps<{ current: string }>()
@@ -97,18 +96,7 @@ async function useFolder() {
   switching.value = true
   error.value = ''
   try {
-    await unwrap(api['notes-folder'].$put({ json: { path } }))
-    for (let attempt = 0; attempt < 60; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      const now = await unwrap(api['notes-folder'].$get()).catch(() => null)
-      if (now?.path === path) {
-        // Its notes aren't the tabs' notes: Home, and no tabs.
-        forgetTabs()
-        window.location.href = '/'
-        return
-      }
-    }
-    throw new Error('Tandem took too long to restart. Reload the page in a moment.')
+    await switchNotesFolder(path)
   } catch (failure) {
     switching.value = false
     error.value = failure instanceof Error ? failure.message : String(failure)

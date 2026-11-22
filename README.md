@@ -42,6 +42,8 @@ MCP server or a CLI, and every line remembers who wrote it.
 - **Optional features**, in Settings › Features: tags, TODOs, bookmarks, daily notes, favorites
   and spell check are off by default, the trash on (off, deleting asks, then deletes forever). Off only hides a feature:
   its data stays.
+- **Backups** (installed app): one a day, encrypted on your Mac, to an S3 bucket of yours, with
+  a safety check that tries everything for real (restore included). See Your data.
 - **For agents**: an MCP server and a CLI with the same operations.
 - Light, dark or system theme; background tone (white, paper, sepia, cool); accent color, gray tone, corner radius, editor font, width and text size.
 - Installable as an app with its own window and Dock icon.
@@ -237,6 +239,12 @@ instructions).
   restored automatically on the next start; this is also how you move from Docker to the
   installer (or back): point the new one at the same notes folder.
 - One computer at a time: don't run two Tandem instances on the same folder.
+- `.tandem/tandem.db` is not a backup: it is in the same folder. **Backups** (installed app,
+  Settings › Backup): one a day, encrypted on your Mac (AES-256, the key in the Keychain and its
+  recovery kit in your Passwords app), sent to an S3 bucket of yours (Amazon S3, Cloudflare R2,
+  Backblaze B2…), kept 30 days, 12 months and 3 years by the bucket's rules. "Check backup
+  safety now" tries it all for real, restore included. Docs › Backups in the app says how to
+  set up the bucket and how to restore, on a new Mac or without the app.
 
 ## Development
 

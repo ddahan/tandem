@@ -7,7 +7,6 @@ import { createReadStream, existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join, normalize } from 'node:path'
 import { Readable } from 'node:stream'
-import { zValidator as baseValidator } from '@hono/zod-validator'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { getMimeType } from 'hono/utils/mime'
@@ -46,25 +45,14 @@ import {
   NotFoundError,
   ValidationError,
 } from '../vault/errors.ts'
+import { createBackupRoutes } from '../backup/routes.ts'
+import type { BackupService } from '../backup/service.ts'
 import type { ImportNode } from '../vault/vault.ts'
+import { zValidator } from './validator.ts'
 import type { Vault } from '../vault/vault.ts'
 import { ICON_TYPES, type Favicon } from '../vault/web-pages.ts'
 
 export const AUTHOR_HEADER = 'x-tandem-author'
-
-type Target = 'json' | 'query' | 'param' | 'form'
-
-/** Validation errors go through `onError` (400 with a readable message). */
-function zValidator<T extends z.ZodType, K extends Target>(target: K, schema: T) {
-  return baseValidator(target, schema, (result) => {
-    if (!result.success) {
-      const issue = result.error.issues[0]
-      throw new ValidationError(
-        issue ? `${issue.path.join('.') || target}: ${issue.message}` : 'Invalid request',
-      )
-    }
-  })
-}
 
 function authorOf(c: Context): string {
   return normalizeAuthor(c.req.header(AUTHOR_HEADER), DEFAULT_AGENT)
@@ -268,6 +256,8 @@ export interface ApiOptions {
   forbiddenFolders?: string[]
   /** The Chrome extension's folder, to load it from (the standalone app's; none in Docker). */
   extensionDir?: string
+  /** Backups (the standalone app's; none in Docker). */
+  backups?: BackupService
 }
 
 export function createApi(vault: Vault, options: ApiOptions = {}) {
@@ -615,6 +605,9 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
         return c.json({ path: await createFolder(parent, name) })
       },
     )
+
+    // --- Backups (Settings › Backup) -------------------------------------------------------------
+    .route('/backup', createBackupRoutes(options.backups))
 
     .get('/settings', async (c) => c.json(await vault.getSettings()))
     .patch('/settings', zValidator('json', settingsPatch), async (c) =>

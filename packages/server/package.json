@@ -6,7 +6,8 @@
     "./api": "./src/api/index.ts",
     "./client": "./src/client.ts",
     "./app": "./src/app.ts",
-    "./server": "./src/server.ts"
+    "./server": "./src/server.ts",
+    "./backup": "./src/backup/index.ts"
   },
   "scripts": {
     "start": "node src/main.ts",

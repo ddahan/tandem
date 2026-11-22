@@ -323,6 +323,52 @@ used instead, its emoji or image icon carried over), puts the bookmarks no page 
 new `Bookmarks` page inside each folder (those in no folder into the inbox note), and drops the
 table: it runs once.
 
+### Backups (`packages/server/src/backup/`)
+
+Behavior: SPEC › Backups. Only when `startServer` gets a `backup` option (`stateDir`, a
+`SecretStore`): the standalone app passes the app folder and the Keychain on macOS; `main.ts`
+passes `TANDEM_BACKUP_DIR` and a plain file store (development, end-to-end tests). Without it,
+`GET /api/backup` says why and the rest answers 400.
+
+- `service.ts` (`BackupService`): the settings and last outcomes in `<stateDir>/backup.json`
+  (no secret; belongs to the computer, not the notes folder); the hourly schedule; one
+  operation at a time (`exclusive`); a backup: `snapshotDatabase` (`VACUUM INTO` a temporary
+  file), `createArchive`, `encrypt`, a listing (to pick the tier), `put` with the SHA-256 as
+  `x-amz-meta-sha256`. The whole file is built in memory (notes folders are small; a multipart
+  upload would be needed past a few GB). The safety check runs in the background, its steps
+  updated in place; the web app polls `GET /api/backup/check` (the CLI too). Restore downloads,
+  decrypts and extracts beside the notes folder.
+- `archive.ts`: a POSIX tar (ustar headers, a PAX `path` record for names over 99 bytes or not
+  ASCII), gzipped, written by hand (two dozen lines; no dependency). Entries `notes/<path>`
+  (directories too: empty folders are pages), the database copy as `notes/.tandem/tandem.db`
+  (the live `.tandem/tandem.db` is skipped), then `tandem-backup.json`: `{ format: 1,
+  createdAt, pages, files: [{ path, size, sha256 }] }`, hashed from the bytes written. Extraction
+  refuses paths outside `notes/` or with `..`, and returns the files that don't match.
+- `crypto.ts`: the file is `TANDEMB1` · key id (8 bytes of SHA-256("tandem-backup-key\0" ‖
+  key)) · nonce prefix (7 random bytes), then 64 KiB chunks of AES-256-GCM, each followed by its
+  tag; nonce = prefix ‖ chunk number (4 bytes) ‖ last-chunk flag; the 23-byte header is every
+  chunk's additional data (the STREAM construction: reordering, truncation and changes fail).
+  The recovery key: base32 (RFC 4648) of the key and 2 bytes of its SHA-256, in groups of 5.
+  To decrypt by hand: split as above, AES-256-GCM-open each chunk, gunzip, untar.
+- `s3.ts`: Signature V4 on `fetch` (no SDK), tested against Amazon's published examples. The
+  bucket goes in the host name on `amazonaws.com`, in the path elsewhere. Only: put, get,
+  delete (the check's probe), list (paged), and reading versioning, Object Lock and lifecycle.
+- `policy.ts`: tiers and keys, the daily due time, sync detection from the path. The bucket's
+  lifecycle rules and access policy are in `shared/backup.ts` (Docs › Backups prints them).
+- `secrets.ts`: the Keychain through `security` (values on standard input of `security -i`,
+  base64, never in arguments); `fileStore` for development.
+- `routes.ts`: `/api/backup` (status, settings, credentials, key, recovery kit, list, run,
+  check, restore). Secrets are written and never read back, except `POST /recovery-kit`.
+- `scripts/fake-s3.ts`: an in-memory S3 that checks signatures from what it receives; the
+  server and CLI tests use its `fetch`, the end-to-end tests and the dev server run it (port
+  3022, and 3013 inside the dev server's container: Settings › Backup there takes
+  `http://localhost:3013`, bucket `tandem-test`, access key `TESTKEYID0000000`, secret
+  `test/secret+key`).
+
+Web: `pages/settings/backup.vue`, `BackupCheckDrawer.vue` (a slide-over following the check),
+`BackupKeyModal.vue` (key and recovery kit), `BackupRestoreModal.vue`, and `pages/docs/backups.vue`.
+Switching to a restored folder reuses the notes folder switch (`useNotesFolderSwitch.ts`).
+
 ## HTTP
 
 - Every request goes through `api/guard.ts` first. Tandem has no authentication and any web page

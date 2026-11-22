@@ -1,5 +1,5 @@
 // End-to-end tests: the production build of the web app, served by the real server on a
-// temporary data folder, and the website's build (landing.spec.ts), served as Caddy does. Run
+// temporary data folder (with a fake S3 bucket for backups), and the website's build (landing.spec.ts), served as Caddy does. Run
 // with `./td e2e` (it builds both first).
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,8 @@ const dataDir = mkdtempSync(join(tmpdir(), 'tandem-e2e-'))
 const port = 3020
 /** The website (site/), for landing.spec.ts. */
 const sitePort = 3021
+/** A fake S3 bucket, for Settings › Backup (backup.spec.ts). */
+const s3Port = 3022
 
 export default defineConfig({
   testDir: './e2e',
@@ -40,7 +42,15 @@ export default defineConfig({
         TANDEM_DB_PATH: join(dataDir, '..', `${dataDir.split('/').pop()}-db`, 'tandem.db'),
         TANDEM_WEB_DIR: '.output/public',
         TANDEM_SESSION_IDLE_MS: '1500',
+        // Backups on, their secrets in a file (the installed app uses the Keychain).
+        TANDEM_BACKUP_DIR: join(dataDir, '..', `${dataDir.split('/').pop()}-backup`),
       },
+    },
+    {
+      command: `node ../server/scripts/fake-s3.ts ${s3Port}`,
+      port: s3Port,
+      reuseExistingServer: false,
+      timeout: 30_000,
     },
     {
       command: `node scripts/serve-site.ts ${sitePort}`,
