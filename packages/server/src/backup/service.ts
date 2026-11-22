@@ -144,7 +144,7 @@ const STEPS: Omit<BackupCheckStep, 'status' | 'detail'>[] = [
   {
     id: 'retention',
     title: 'Old backups expire',
-    explanation: `The bucket's lifecycle rules remove backups past their keeping time (daily ${BACKUP_RETENTION_DAYS.daily} days, monthly ${BACKUP_RETENTION_DAYS.monthly}, yearly ${BACKUP_RETENTION_DAYS.yearly}), so the bucket doesn't grow forever. Tandem itself never deletes a backup.`,
+    explanation: `The bucket's lifecycle rules remove backups past their keeping time (daily ${BACKUP_RETENTION_DAYS.daily} days, monthly 1 year (${BACKUP_RETENTION_DAYS.monthly} days), yearly 3 years (${BACKUP_RETENTION_DAYS.yearly} days)), so the bucket doesn't grow forever. Tandem itself never deletes a backup.`,
   },
 ]
 

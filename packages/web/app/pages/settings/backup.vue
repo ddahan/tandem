@@ -313,7 +313,7 @@ const lastCheckColor = computed(() => {
           <div class="mt-6 space-y-1" data-testid="backup-rules">
             <UCheckbox
               :model-value="!!config?.rulesConfirmedAt"
-              label="The bucket's lifecycle rules are set (daily 30 days, monthly 365, yearly 1096)"
+              label="The bucket's lifecycle rules are set: daily 30 days, monthly 1 year (365 days), yearly 3 years (1096 days)"
               @update:model-value="setRulesConfirmed"
             />
             <p class="ps-6 text-xs text-muted">
