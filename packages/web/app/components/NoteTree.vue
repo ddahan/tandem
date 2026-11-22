@@ -23,6 +23,8 @@ const appWindow = useAppWindow()
 const newPageKeys = computed(() => (appWindow.value ? ['meta', 'n'] : ['meta', 'alt', 'n']))
 
 const expanded = useLocalStorage<string[]>('tandem-tree-expanded', [])
+// The Pages section folds, as Favorites and Unsorted (remembered); making a page unfolds it.
+const sectionOpen = useLocalStorage('tandem-pages-open', true)
 const currentId = computed(() => (route.name === 'notes-id' ? String(route.params.id) : null))
 
 // Keep the current note visible: expand its ancestors.
@@ -210,6 +212,7 @@ function onTreeFocusin(event: FocusEvent) {
 async function createInside(item: TreeItem | null) {
   // Its title takes the focus once the page shows: the menu must not take it back meanwhile.
   focusWillMove()
+  sectionOpen.value = true
   if (item && !expanded.value.includes(item.id)) expanded.value = [...expanded.value, item.id]
   await tree.createPage(item?.id ?? null)
 }
@@ -509,8 +512,23 @@ provide(TREE_ROW, {
 
 <template>
   <div class="flex min-h-0 flex-col">
-    <div class="flex items-center justify-between px-2.5 pb-1">
-      <span class="text-xs font-medium text-muted">Pages</span>
+    <div class="flex items-center justify-between ps-1 pe-2.5 pb-1">
+      <button
+        type="button"
+        class="flex items-center gap-1 rounded text-xs font-medium text-muted hover:text-default"
+        :aria-expanded="sectionOpen"
+        data-testid="pages-toggle"
+        @click="sectionOpen = !sectionOpen"
+      >
+        <span class="grid size-5 place-items-center">
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="size-3.5 transition-transform"
+            :class="sectionOpen && 'rotate-90'"
+          />
+        </span>
+        Pages
+      </button>
       <UTooltip text="New page" :kbds="newPageKeys">
         <UButton
           icon="i-lucide-plus"
@@ -524,6 +542,7 @@ provide(TREE_ROW, {
     </div>
 
     <div
+      v-if="sectionOpen"
       class="min-h-0 flex-1 overflow-y-auto px-1"
       @dragover.prevent
       @drop="onDropOnRoot"

@@ -95,3 +95,15 @@ test('opens today’s note from the sidebar, out of the tree, with a calendar', 
   await expect(page.getByTestId('tree-Calendar')).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Calendar notes' })).toHaveCount(0)
 })
+
+test('doesn’t offer tags on a day’s note', async ({ page, request }) => {
+  await api(request, 'PATCH', '/settings', { daily: true, tags: true })
+  try {
+    await page.goto('/')
+    await page.getByRole('navigation', { name: 'Calendar notes' }).getByText('Today').click()
+    await expect(page.getByTestId('day-title')).toBeVisible()
+    await expect(page.getByPlaceholder('Add tag…')).toHaveCount(0)
+  } finally {
+    await api(request, 'PATCH', '/settings', { tags: false })
+  }
+})

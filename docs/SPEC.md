@@ -259,11 +259,12 @@ inside OneDrive so that it is backed up and synced.
   page, new page inside, rename, delete) in each row's menu: its ⋯
   button, or a right-click on the row. A click on a row opens its page (a folder too) in the
   preview tab, a double click in a tab of its own (see Tabs); its arrow expands it. Renaming is
-  F2 or the menu. The "+" above the tree makes a page. A new page opens with its title selected, however it was
+  F2 or the menu. The "+" above the tree makes a page. The Pages section folds (remembered); making a page unfolds it. A new page opens with its title selected, however it was
   created (button, menu, shortcut): typing replaces it.
 - Above a note's title, the pages it is in (a small breadcrumb, each a link; none for a page at
   the top): the tab says which page this is.
 - Tags on notes (stored in SQLite), when tags are on (Settings › Features; off by default).
+  A daily note doesn't offer to add tags (tags it already has still show).
 - Icons: every page has one, the default page icon until it is given an emoji or an image
   (from the computer): from the note page (click the icon left of the title) or the tree's
   menu; "Use the default icon" goes back. The picker searches emojis or shows

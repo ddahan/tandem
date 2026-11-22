@@ -1910,3 +1910,25 @@ test('moves every cursor with the arrows after ⌘D, until Esc', async ({ page, 
     .poll(() => noteContent(request, note.id))
     .toBe('cats one\n\ncats+! two\n\ncats+ three+\n')
 })
+
+test('folds the Pages section, remembered, and unfolds it to make a page', async ({
+  page,
+  request,
+}) => {
+  const note = await createNote(request, 'Folded away', 'Text.')
+  await page.goto('/')
+  const toggle = page.getByTestId('pages-toggle')
+  const row = page.getByTestId(`tree-${note.title}`)
+  await expect(row).toBeVisible()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(row).toHaveCount(0)
+  await page.reload()
+  await expect(row).toHaveCount(0)
+
+  // Its "+" makes a page, and shows the tree again.
+  await toggle.locator('..').getByRole('button', { name: 'New page', exact: true }).click()
+  await expect(page).toHaveURL(/\/notes\//)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(row).toBeVisible()
+})

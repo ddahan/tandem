@@ -786,8 +786,9 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
           <span v-if="!calendarDate" class="flex items-center gap-1"
             ><UIcon name="i-lucide-calendar" class="size-3.5" /> {{ created }}</span
           >
+          <!-- A daily note doesn't offer tags (its day is what it's about); tags it has stay. -->
           <UInputTags
-            v-if="settings.tags"
+            v-if="settings.tags && (!calendarDate || tags.length)"
             :model-value="tags"
             placeholder="Add tag…"
             size="xs"
