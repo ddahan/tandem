@@ -443,6 +443,25 @@ describe('backup service', () => {
     expect(status('key-saved')!.status).toBe('warning')
   })
 
+  it('trusts the owner for lifecycle rules that the credentials cannot read', async () => {
+    const { service, configure } = await setup({ canReadSettings: false })
+    await configure()
+    await service.startCheck()
+    let check = await finished(service)
+    expect(check.steps.find((step) => step.id === 'retention')).toMatchObject({
+      status: 'warning',
+      detail: expect.stringMatching(/lifecycle rules are set/),
+    })
+    await service.updateConfig({ rulesConfirmed: true })
+    expect((await service.status()).config.rulesConfirmedAt).not.toBeNull()
+    await service.startCheck()
+    check = await finished(service)
+    expect(check.steps.find((step) => step.id === 'retention')).toMatchObject({
+      status: 'ok',
+      detail: expect.stringMatching(/you confirmed/),
+    })
+  })
+
   it('stops the check where the storage fails', async () => {
     const { service, configure, fake } = await setup()
     await configure()

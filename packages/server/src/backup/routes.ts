@@ -31,7 +31,13 @@ export function createBackupRoutes(service: BackupService | undefined) {
         const status: BackupStatus = {
           available: false,
           reason: UNAVAILABLE_REASON,
-          config: { enabled: false, storage: null, folderSynced: null, keySavedAt: null },
+          config: {
+            enabled: false,
+            storage: null,
+            folderSynced: null,
+            keySavedAt: null,
+            rulesConfirmedAt: null,
+          },
           accessKeyHint: null,
           keyFingerprint: null,
           detectedSync: null,
@@ -52,6 +58,7 @@ export function createBackupRoutes(service: BackupService | undefined) {
             storage: storage.nullable().optional(),
             folderSynced: z.boolean().nullable().optional(),
             keySaved: z.boolean().optional(),
+            rulesConfirmed: z.boolean().optional(),
           }),
         ),
         async (c) => c.json(await need().updateConfig(c.req.valid('json'))),

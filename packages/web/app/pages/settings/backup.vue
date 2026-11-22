@@ -27,6 +27,8 @@ async function patch(json: Parameters<typeof api.backup.$patch>[0]['json'], fail
 
 const setKeySaved = (value: boolean | 'indeterminate') =>
   patch({ keySaved: value === true }, "Can't save this")
+const setRulesConfirmed = (value: boolean | 'indeterminate') =>
+  patch({ rulesConfirmed: value === true }, "Can't save this")
 const setFolderSynced = (value: boolean | 'indeterminate') =>
   patch({ folderSynced: value === true ? true : null }, "Can't save this")
 
@@ -52,6 +54,14 @@ async function saveStorage() {
 
 const accessKeyId = ref('')
 const secretAccessKey = ref('')
+/** Saved credentials show as a line and a button; the fields only to type new ones. */
+const replacingCredentials = ref(false)
+function cancelCredentials() {
+  replacingCredentials.value = false
+  accessKeyId.value = ''
+  secretAccessKey.value = ''
+}
+
 async function saveCredentials() {
   try {
     status.value = await unwrap(
@@ -59,8 +69,7 @@ async function saveCredentials() {
         json: { accessKeyId: accessKeyId.value, secretAccessKey: secretAccessKey.value },
       }),
     )
-    accessKeyId.value = ''
-    secretAccessKey.value = ''
+    cancelCredentials()
     toast.add({ title: 'Credentials saved in the Keychain', icon: 'i-lucide-key-round' })
   } catch (error) {
     showError(error, "Can't save the credentials")
@@ -251,41 +260,68 @@ const lastCheckColor = computed(() => {
             <UButton type="submit" label="Save storage" :disabled="!storageChanged" />
           </form>
 
-          <form
-            class="mt-6 space-y-3"
-            data-testid="backup-credentials"
-            @submit.prevent="saveCredentials"
-          >
+          <div class="mt-6 space-y-3" data-testid="backup-credentials">
             <p class="text-sm text-muted">
               <UIcon name="i-lucide-key-round" class="me-1 size-4 align-[-3px]" />
               <template v-if="status?.accessKeyHint"
-                >Credentials saved in the Keychain (access key {{ status?.accessKeyHint }}). Type
-                new ones to replace them.</template
+                >Credentials saved in the Keychain (access key
+                {{ status?.accessKeyHint }}).</template
               >
               <template v-else
                 >Kept in this Mac's Keychain, never in the notes folder; Tandem never shows them
                 again.</template
               >
             </p>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <UFormField label="Access key ID">
-                <UInput v-model="accessKeyId" class="w-full" autocomplete="off" />
-              </UFormField>
-              <UFormField label="Secret access key">
-                <UInput
-                  v-model="secretAccessKey"
-                  type="password"
-                  class="w-full"
-                  autocomplete="new-password"
-                />
-              </UFormField>
-            </div>
             <UButton
-              type="submit"
-              label="Save credentials"
-              :disabled="!accessKeyId.trim() || !secretAccessKey.trim()"
+              v-if="status?.accessKeyHint && !replacingCredentials"
+              label="Replace key"
+              color="neutral"
+              variant="outline"
+              @click="replacingCredentials = true"
             />
-          </form>
+            <form v-else class="space-y-3" @submit.prevent="saveCredentials">
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <UFormField label="Access key ID">
+                  <UInput v-model="accessKeyId" class="w-full" autocomplete="off" />
+                </UFormField>
+                <UFormField label="Secret access key">
+                  <UInput
+                    v-model="secretAccessKey"
+                    type="password"
+                    class="w-full"
+                    autocomplete="new-password"
+                  />
+                </UFormField>
+              </div>
+              <div class="flex gap-2">
+                <UButton
+                  type="submit"
+                  label="Save credentials"
+                  :disabled="!accessKeyId.trim() || !secretAccessKey.trim()"
+                />
+                <UButton
+                  v-if="status?.accessKeyHint"
+                  label="Cancel"
+                  color="neutral"
+                  variant="ghost"
+                  @click="cancelCredentials"
+                />
+              </div>
+            </form>
+          </div>
+
+          <div class="mt-6 space-y-1" data-testid="backup-rules">
+            <UCheckbox
+              :model-value="!!config?.rulesConfirmedAt"
+              label="The bucket's lifecycle rules are set (daily 30 days, monthly 365, yearly 1096)"
+              @update:model-value="setRulesConfirmed"
+            />
+            <p class="ps-6 text-xs text-muted">
+              For credentials that can't read them (Cloudflare R2's tokens): the safety check then
+              takes your word. Credentials that can read them are checked instead. The rules:
+              <ULink to="/docs/backups#backups-storage" class="text-primary">Docs › Backups</ULink>.
+            </p>
+          </div>
         </SettingsSection>
 
         <USeparator />

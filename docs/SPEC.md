@@ -350,8 +350,8 @@ why). Docs › Backups explains it all to people; this is the behavior.
   **recovery kit**, shown on purpose (right after generating, or "Show recovery kit"): the
   recovery key, its fingerprint, the storage, and the credentials. The owner saves it in the
   Passwords app (Settings says how) and ticks "I saved the recovery kit"; that entry alone is
-  enough to restore on another Mac. Settings shows only the access key's first and last 4
-  characters.
+  enough to restore on another Mac. Once saved, Settings shows only the access key's first and last 4
+  characters and a "Replace key" button, which brings back the two fields (with Cancel).
 - **The notes folder's sync** is detected from its path (`~/Library/Mobile Documents`: iCloud
   Drive; `~/Library/CloudStorage/<Service>-…`: Google Drive, OneDrive, Dropbox, Box…;
   `~/Dropbox`); otherwise the owner can say a service syncs it (unticked: not synced).
@@ -364,7 +364,10 @@ why). Docs › Backups explains it all to people; this is the behavior.
   temporary folder, every file identical to the manifest and the database copy passing
   SQLite's integrity check · protection: versioning or Object Lock on, and the credentials
   can't delete (tried on a small `daily/probe-….txt`) (warning otherwise) · retention: a
-  lifecycle rule per tier, no shorter than planned (warning otherwise). A failing storage
+  lifecycle rule per tier, no shorter than planned (warning otherwise); when the credentials
+  can't read the rules (Cloudflare R2's tokens), right if the owner ticked "The bucket's
+  lifecycle rules are set" in Settings › Backup (stored with its time, as the recovery kit's),
+  a warning saying so otherwise. A failing storage
   skips what follows it. The result: problem if any step failed, else warning if any warned,
   else right; Settings shows the last one with its time. One backup, check or restore at a time.
 - **Restore** (Settings › Backup › Restore…): the backups in the bucket, newest first (date,

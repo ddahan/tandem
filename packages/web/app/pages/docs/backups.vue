@@ -55,7 +55,7 @@ const CHECKS: { title: string; text: string }[] = [
   },
   {
     title: 'Old backups expire',
-    text: 'The bucket’s lifecycle rules expire each tier, no sooner than planned. A warning only.',
+    text: 'The bucket’s lifecycle rules expire each tier, no sooner than planned. Credentials that can’t read them (Cloudflare R2’s tokens) can’t check them: tick “The bucket’s lifecycle rules are set” in Settings › Backup once they are, and the check takes your word. A warning only.',
   },
 ]
 </script>
@@ -192,8 +192,11 @@ const CHECKS: { title: string; text: string }[] = [
             >{{ policy }}</pre>
           Backblaze B2: an application key limited to the bucket with <em>listFiles</em>,
           <em>readFiles</em> and <em>writeFiles</em>, without <em>deleteFiles</em>. Cloudflare R2:
-          its tokens can always delete; use a bucket lock rule instead, which keeps objects for a
-          set time whatever the token.
+          an <em>Object Read &amp; Write</em> token limited to the bucket. Its tokens can always
+          delete: add bucket lock rules (one per tier, same prefixes and days), which keep objects
+          for a set time whatever the token, and the lifecycle rules in the bucket’s settings. Such
+          a token can’t read the bucket’s settings, so the safety check can’t see either: tick “The
+          bucket’s lifecycle rules are set” in Settings › Backup.
         </li>
       </ol>
       <p>

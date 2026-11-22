@@ -27,8 +27,17 @@ test('sets up backups, checks their safety and restores one', async ({ page }) =
   await credentials.getByLabel('Secret access key').fill('test/secret+key')
   await credentials.getByRole('button', { name: 'Save credentials' }).click()
   await expect(credentials).toContainText('access key TEST…0000')
-  // The secret is never shown again.
+  // Saved: no fields (the secret is never shown again), a button to type new ones.
+  await expect(credentials.getByLabel('Secret access key')).toHaveCount(0)
+  await credentials.getByRole('button', { name: 'Replace key' }).click()
   await expect(credentials.getByLabel('Secret access key')).toHaveValue('')
+  await credentials.getByRole('button', { name: 'Cancel' }).click()
+  await expect(credentials.getByRole('button', { name: 'Replace key' })).toBeVisible()
+
+  // Lifecycle rules the credentials can't read: the owner's word (here they can).
+  const rules = page.getByTestId('backup-rules').getByRole('checkbox')
+  await rules.click()
+  await expect(rules).toBeChecked()
 
   // A new key, and its recovery kit to save in Passwords.
   await page.getByRole('button', { name: 'Generate a key' }).click()

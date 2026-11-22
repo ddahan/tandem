@@ -75,6 +75,7 @@ const DEFAULT_CONFIG: BackupConfig = {
   storage: null,
   folderSynced: null,
   keySavedAt: null,
+  rulesConfirmedAt: null,
 }
 
 const HOUR = 3600_000
@@ -289,6 +290,7 @@ export class BackupService {
     storage?: BackupStorage | null
     folderSynced?: boolean | null
     keySaved?: boolean
+    rulesConfirmed?: boolean
   }): Promise<BackupStatus> {
     const state = await this.load()
     const config = { ...state.config }
@@ -296,6 +298,9 @@ export class BackupService {
     if (patch.storage !== undefined) config.storage = patch.storage && cleanStorage(patch.storage)
     if (patch.folderSynced !== undefined) config.folderSynced = patch.folderSynced
     if (patch.keySaved !== undefined) config.keySavedAt = patch.keySaved ? this.now() : null
+    if (patch.rulesConfirmed !== undefined) {
+      config.rulesConfirmedAt = patch.rulesConfirmed ? this.now() : null
+    }
     state.config = config
     await this.save()
     return this.status()
@@ -717,9 +722,15 @@ export class BackupService {
       try {
         rules = await client.lifecycle()
       } catch {
-        return warning(
-          "These credentials can't read the bucket's lifecycle rules: check them in your provider's console.",
-        )
+        // Unreadable with these credentials (R2's tokens): the owner's word, if given.
+        const confirmed = (await this.load()).config.rulesConfirmedAt
+        return confirmed
+          ? ok(
+              `These credentials can't read the bucket's lifecycle rules; you confirmed they are set on ${formatDateTime(confirmed)}.`,
+            )
+          : warning(
+              "These credentials can't read the bucket's lifecycle rules, so Tandem can't see them. Check them in your provider's console, then tick “The bucket's lifecycle rules are set” in Settings › Backup.",
+            )
       }
       const problems: string[] = []
       const found: string[] = []

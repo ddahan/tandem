@@ -17,6 +17,8 @@ export interface FakeS3Options {
   versioning?: boolean
   /** Lifecycle rules: prefix → days before expiry. */
   lifecycle?: Record<string, number> | null
+  /** False: the bucket's settings are refused, as with Cloudflare R2's object tokens. */
+  canReadSettings?: boolean
   /** Keys per listing page (to test continuation). */
   pageSize?: number
 }
@@ -48,6 +50,7 @@ export function createFakeS3(input: FakeS3Options = {}): FakeS3 {
     bucket: 'tandem-test',
     canDelete: false,
     versioning: true,
+    canReadSettings: true,
     lifecycle: { 'tandem/daily/': 30, 'tandem/monthly/': 365, 'tandem/yearly/': 1096 },
     pageSize: 1000,
     ...input,
@@ -94,6 +97,9 @@ export function createFakeS3(input: FakeS3Options = {}): FakeS3 {
     if (c.req.param('bucket') !== options.bucket)
       return xmlError(c, 404, 'NoSuchBucket', 'No such bucket.')
     const query = c.req.query()
+    const setting = ['versioning', 'object-lock', 'lifecycle'].some((name) => name in query)
+    if (setting && !options.canReadSettings)
+      return xmlError(c, 403, 'AccessDenied', 'Access Denied')
     if ('versioning' in query) {
       return c.body(
         `<VersioningConfiguration>${options.versioning ? '<Status>Enabled</Status>' : ''}</VersioningConfiguration>`,

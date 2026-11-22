@@ -23,6 +23,11 @@ export interface BackupConfig {
   folderSynced: boolean | null
   /** When the owner said the recovery key is saved elsewhere (the Passwords app), or null. */
   keySavedAt: number | null
+  /**
+   * When the owner said the bucket's lifecycle rules are set, or null: for credentials that
+   * can't read them (Cloudflare R2's tokens), the safety check takes their word.
+   */
+  rulesConfirmedAt: number | null
 }
 
 export type BackupTier = 'daily' | 'monthly' | 'yearly'
