@@ -5,13 +5,14 @@
 // its round-trip, and the title is the link's text, edited in place. A link among other text
 // stays a chip (file-chips.ts).
 //
-// Text typed in a card goes in its title (the link), spaces too. A click on the card's picture
-// previews the file, a click elsewhere on it (not its title) selects it, as any block (⌫
-// deletes it); Space on a selected card, or a double click, previews it too (`onPreview`), as
-// Quick Look does.
+// A card behaves as a bookmark card (BookmarkView): a click anywhere on it selects it, framed,
+// and opens its menu (`onMenu`: preview, open, download, rename, remove); a double click or
+// Space previews it (`onPreview`), as Quick Look does; ⌫ removes it. Its title is edited after
+// Rename or F2, as a page in the tree (the cursor in it: clicks then place the cursor there);
+// Enter or Esc ends it, the card selected again. Text typed in a card goes in its title (the link), spaces too.
 import { Extension } from '@tiptap/core'
 import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { NodeSelection, Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { formatDateTime, formatSize, isImageFile } from '@tandem/shared'
 import { isAttachmentHref } from './file-chips'
@@ -36,6 +37,17 @@ export interface FileCardsOptions {
   info: (href: string) => FileCardInfo | undefined
   /** A card's file to preview (nothing without). */
   onPreview: ((file: FileCardFile) => void) | null
+  /** A card clicked: its menu, next to its ⋯ button (`anchor`). */
+  onMenu: ((card: FileCardMenu) => void) | null
+}
+
+/** A card whose menu opens. */
+export interface FileCardMenu {
+  file: FileCardFile
+  /** Its paragraph's position. */
+  pos: number
+  /** What the menu opens next to: the card's ⋯ button. */
+  anchor: HTMLElement
 }
 
 /** The file's name, from its address. */
@@ -99,11 +111,18 @@ function mediaElement(file: FileCardFile, info: FileCardInfo | undefined): HTMLE
   const media = document.createElement('span')
   media.className = 'file-card-media'
   media.contentEditable = 'false'
-  media.title = 'Preview'
   const name = fileNameOf(file.href)
   const icon = () => {
     media.classList.remove('has-thumbnail')
     media.innerHTML = fileIconSvg(name)
+  }
+  // Over a thumbnail, its type's icon, small, in its bottom right corner.
+  const thumbnail = (image: HTMLImageElement) => {
+    const badge = document.createElement('span')
+    badge.className = 'file-card-badge'
+    badge.innerHTML = fileIconSvg(name)
+    media.classList.add('has-thumbnail')
+    media.replaceChildren(image, badge)
   }
   if (isImageFile(name)) {
     const image = document.createElement('img')
@@ -112,8 +131,7 @@ function mediaElement(file: FileCardFile, info: FileCardInfo | undefined): HTMLE
     image.loading = 'lazy'
     image.decoding = 'async'
     image.addEventListener('error', icon, { once: true })
-    media.classList.add('has-thumbnail')
-    media.append(image)
+    thumbnail(image)
     return media
   }
   icon()
@@ -125,8 +143,7 @@ function mediaElement(file: FileCardFile, info: FileCardInfo | undefined): HTMLE
         const image = document.createElement('img')
         image.src = url
         image.alt = ''
-        media.classList.add('has-thumbnail')
-        media.replaceChildren(image)
+        thumbnail(image)
       },
       () => {},
     )
@@ -140,6 +157,18 @@ function detailsElement(file: FileCardFile, info: FileCardInfo | undefined): HTM
   details.contentEditable = 'false'
   details.textContent = fileCardDetails(file, info)
   return details
+}
+
+/** The ⋯ button, at its right (shown on hover, or selected): a click opens its menu, as any. */
+function actionsElement(): HTMLElement {
+  const button = document.createElement('span')
+  button.className = 'file-card-actions'
+  button.contentEditable = 'false'
+  button.setAttribute('role', 'button')
+  button.setAttribute('aria-label', 'File actions')
+  button.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>'
+  return button
 }
 
 export const fileCardsKey = new PluginKey<DecorationSet>('fileCards')
@@ -167,26 +196,63 @@ function decorate(doc: ProseMirrorNode, info: FileCardsOptions['info']): Decorat
         key: `details|${key}|${file.title}`,
         ignoreSelection: true,
       }),
+      Decoration.widget(pos + 1, actionsElement, {
+        side: -3,
+        key: 'actions',
+        ignoreSelection: true,
+      }),
     )
     return false
   })
   return DecorationSet.create(doc, decorations)
 }
 
-/** The card a DOM event happened in, outside its title: its paragraph's position. */
+/** The paragraph position of the card holding the text cursor (its title being edited). */
+function renamedCard(state: EditorState): number | null {
+  const { selection } = state
+  if (!(selection instanceof TextSelection)) return null
+  const { $from, $to } = selection
+  if ($from.parent !== $to.parent || !fileCardOf($from.parent)) return null
+  return $from.before()
+}
+
+/**
+ * The card a DOM event happened in: its paragraph's position. Not in the title of the card
+ * being renamed (clicks there place the cursor).
+ */
 function cardAt(view: EditorView, target: EventTarget | null): number | null {
   const element = target instanceof Element ? target : null
   const card = element?.closest('.file-card')
-  if (!card || element?.closest('.file-card a')) return null
+  if (!card) return null
   const pos = view.posAtDOM(card, 0) - 1
   const node = pos >= 0 ? view.state.doc.nodeAt(pos) : null
-  return node && fileCardOf(node) ? pos : null
+  if (!node || !fileCardOf(node)) return null
+  if (element?.closest('.file-card a') && renamedCard(view.state) === pos) return null
+  return pos
+}
+
+/** Renames a card: its title selected, to type another. */
+export function renameFileCard(view: EditorView, pos: number): void {
+  const node = view.state.doc.nodeAt(pos)
+  if (!node || !fileCardOf(node)) return
+  const selection = TextSelection.create(view.state.doc, pos + 1, pos + node.nodeSize - 1)
+  view.dispatch(view.state.tr.setSelection(selection).scrollIntoView())
+  view.focus()
 }
 
 /** The card selected (as a block), if any. */
 function selectedCard(state: EditorState): FileCardFile | null {
   const { selection } = state
   return selection instanceof NodeSelection ? fileCardOf(selection.node) : null
+}
+
+/** Renaming ends: the card selected again (not a new line, nor the page's Esc). */
+function endRename({ editor }: { editor: { state: EditorState; view: EditorView } }): boolean {
+  const pos = renamedCard(editor.state)
+  if (pos === null) return false
+  const { view } = editor
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
+  return true
 }
 
 export const FileCards = Extension.create<FileCardsOptions>({
@@ -202,11 +268,20 @@ export const FileCards = Extension.create<FileCardsOptions>({
         this.options.onPreview(file)
         return true
       },
+      // F2 renames a selected card, as a page in the tree.
+      F2: ({ editor }) => {
+        const { selection } = editor.state
+        if (!(selection instanceof NodeSelection) || !fileCardOf(selection.node)) return false
+        renameFileCard(editor.view, selection.from)
+        return true
+      },
+      Enter: endRename,
+      Escape: endRename,
     }
   },
 
   addOptions() {
-    return { info: () => undefined, onPreview: null }
+    return { info: () => undefined, onPreview: null, onMenu: null }
   },
 
   addProseMirrorPlugins() {
@@ -229,7 +304,16 @@ export const FileCards = Extension.create<FileCardsOptions>({
           },
         },
         props: {
-          decorations: (state) => fileCardsKey.getState(state),
+          decorations(state) {
+            const set = fileCardsKey.getState(state)
+            const pos = renamedCard(state)
+            const node = pos === null ? null : state.doc.nodeAt(pos)
+            if (!set || pos === null || !node) return set
+            // The card being renamed: a text cursor over it.
+            return set.add(state.doc, [
+              Decoration.node(pos, pos + node.nodeSize, { class: 'is-renamed' }),
+            ])
+          },
           // Text typed in a card is its title's: a space at its end too (the link extension
           // would end the link there, leaving the rest of the title out of it).
           handleTextInput(view, from, to, text) {
@@ -248,16 +332,21 @@ export const FileCards = Extension.create<FileCardsOptions>({
           },
           handleDOMEvents: {
             mousedown(view, event) {
-              if (event.button !== 0 || event.detail > 1) return false
+              if (event.button !== 0) return false
               const pos = cardAt(view, event.target)
               if (pos === null) return false
               event.preventDefault()
-              const onPicture = (event.target as Element).closest('.file-card-media')
-              if (onPicture || !view.editable) preview(view, pos)
-              else {
+              // The second click of a double click: the preview (dblclick), no menu again.
+              if (event.detail > 1) return true
+              if (view.editable) {
                 view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)))
                 view.focus()
               }
+              const node = view.state.doc.nodeAt(pos)
+              const file = node && fileCardOf(node)
+              const card = (event.target as Element).closest<HTMLElement>('.file-card')!
+              const anchor = card.querySelector<HTMLElement>('.file-card-actions') ?? card
+              if (file) options.onMenu?.({ file, pos, anchor })
               return true
             },
             dblclick(view, event) {

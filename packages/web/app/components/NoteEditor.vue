@@ -3,10 +3,16 @@
 // menu, a selection toolbar, a table toolbar, emoji and `[[` link menus, block drag handles,
 // file drops/pastes (uploaded to the note's attachments), file cards (with what the note's
 // files are: size, last change) and the preview of files and images (FileViewer).
-import type { EditorCustomHandlers, EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
+import type {
+  DropdownMenuItem,
+  EditorCustomHandlers,
+  EditorSuggestionMenuItem,
+  EditorToolbarItem,
+} from '@nuxt/ui'
 import type { EmojiItem } from '@tiptap/extension-emoji'
 import type { Editor as CoreEditor } from '@tiptap/core'
 import { VueNodeViewRenderer, type Editor } from '@tiptap/vue-3'
+import { useEventListener } from '@vueuse/core'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { ResolvedPos } from '@tiptap/pm/model'
@@ -35,10 +41,18 @@ import {
   deletedFilesKey,
   fileDeletedChange,
   isFromOutside,
+  openFile,
   removesContent,
   type DeletedFilesMeta,
 } from '~/editor/file-chips'
-import { FILE_CARDS_REFRESH, fileCardOf, fileNameOf, type FileCardFile } from '~/editor/file-cards'
+import {
+  FILE_CARDS_REFRESH,
+  fileCardOf,
+  fileNameOf,
+  renameFileCard,
+  type FileCardFile,
+  type FileCardMenu,
+} from '~/editor/file-cards'
 import { wikiLinkStatusKey, type WikiLinkAttributes } from '~/editor/wiki-link'
 import { currentHeading, scrollParent } from '~/utils/current-heading'
 import { filesPrefix, normalizeMarkdown } from '~/utils/markdown-paths'
@@ -160,11 +174,18 @@ function openImage(image: OpenedImage) {
   previewed.value = { src: image.src, name: image.alt || name }
   previewing.value = true
 }
-/** A file card selected as a block (not its title's text): the text toolbar has nothing for it. */
+/**
+ * A file card selected as a block, or its title being renamed: the text toolbar has nothing for
+ * it (a title is plain text).
+ */
 function isCardSelected(state: EditorState) {
-  return state.selection instanceof NodeSelection && !!fileCardOf(state.selection.node)
+  const { selection } = state
+  if (selection instanceof NodeSelection) return !!fileCardOf(selection.node)
+  return selection.$from.parent === selection.$to.parent && !!fileCardOf(selection.$from.parent)
 }
 function previewFile(file: FileCardFile) {
+  // A double click's first click opened the card's menu: the preview replaces it.
+  cardMenuOpen.value = false
   const name = fileNameOf(file.href)
   const info = noteFiles.value.get(file.href)
   const details = [name === file.title ? '' : name, info ? formatSize(info.size) : '']
@@ -175,6 +196,97 @@ function previewFile(file: FileCardFile) {
   }
   previewing.value = true
 }
+
+// A file card's menu, as a bookmark card's (BookmarkView): next to the card's ⋯ button.
+const cardMenu = shallowRef<FileCardMenu | null>(null)
+const cardMenuOpen = ref(false)
+// A virtual element (its box, read when placed): the menu's options are merged by copying them,
+// which an element doesn't survive.
+const cardMenuAnchor = {
+  getBoundingClientRect: () =>
+    cardMenu.value?.anchor.getBoundingClientRect() ?? new DOMRect(-9999, -9999, 0, 0),
+}
+function openCardMenu(card: FileCardMenu) {
+  cardMenu.value = card
+  cardMenuOpen.value = true
+}
+// The focus stays in the note while the menu shows (⌫, Space and F2 act on the card): a key
+// closes it first, and Esc only closes it.
+useEventListener(
+  document,
+  'keydown',
+  (event: KeyboardEvent) => {
+    if (!cardMenuOpen.value || (event.target as Element | null)?.closest('[role="menu"]')) return
+    cardMenuOpen.value = false
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+  },
+  { capture: true },
+)
+function downloadFile(href: string) {
+  const link = document.createElement('a')
+  link.href = href
+  link.download = fileNameOf(href)
+  link.click()
+}
+// The menu closes, then the action: it has no trigger, it wouldn't close by itself after one
+// that takes the focus (Rename).
+function act(action: () => unknown) {
+  cardMenuOpen.value = false
+  action()
+}
+const cardMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const card = cardMenu.value
+  if (!card) return []
+  const editor = editorRef.value?.editor
+  const editable = !!editor?.isEditable
+  return [
+    [
+      {
+        label: 'Preview',
+        icon: 'i-lucide-eye',
+        kbds: ['space'],
+        onSelect: () => act(() => previewFile(card.file)),
+      },
+      {
+        label: 'Open in a new tab',
+        icon: 'i-lucide-external-link',
+        onSelect: () => act(() => openFile(card.file.href)),
+      },
+      {
+        label: 'Download',
+        icon: 'i-lucide-download',
+        onSelect: () => act(() => downloadFile(card.file.href)),
+      },
+      ...(editable
+        ? [
+            {
+              label: 'Rename',
+              icon: 'i-lucide-pencil',
+              kbds: ['F2'],
+              onSelect: () => act(() => editor && renameFileCard(editor.view, card.pos)),
+            },
+          ]
+        : []),
+    ],
+    ...(editable
+      ? [
+          [
+            {
+              label: 'Remove from the note',
+              icon: 'i-lucide-x',
+              kbds: ['backspace'],
+              onSelect: () =>
+                act(() =>
+                  editor?.chain().focus().setNodeSelection(card.pos).deleteSelection().run(),
+                ),
+            },
+          ],
+        ]
+      : []),
+  ]
+})
 
 // The note's files, by editor address: what its file cards say of them (size, last change).
 // Read once the note is shown, and again when the note changes (a file added, replaced).
@@ -211,6 +323,7 @@ const extensions = createExtensions({
   onOpenImage: openImage,
   fileInfo: (href) => noteFiles.value.get(href),
   onPreviewFile: previewFile,
+  onFileMenu: openCardMenu,
   onEscape: () => emit('escape'),
   onPasteUrl: pasteBookmark,
 }).map((extension) => {
@@ -1299,6 +1412,21 @@ defineExpose({
     </UEditor>
 
     <input ref="fileInput" type="file" multiple class="hidden" @change="onFilesPicked" />
+
+    <!-- A file card's menu (no trigger: it opens next to the card clicked). Not modal, and the
+         focus left in the editor: ⌫ removes the selected card, Space previews it. -->
+    <UDropdownMenu
+      v-model:open="cardMenuOpen"
+      :items="cardMenuItems"
+      :modal="false"
+      :content="{
+        align: 'end',
+        reference: cardMenuAnchor,
+        onOpenAutoFocus: (event: Event) => event.preventDefault(),
+        onCloseAutoFocus: (event: Event) => event.preventDefault(),
+      }"
+      data-testid="file-card-menu"
+    />
 
     <FileViewer
       v-model:open="previewing"

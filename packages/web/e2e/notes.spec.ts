@@ -548,7 +548,7 @@ test('drops a file into a sentence, shown as a file chip', async ({ page, reques
     .toContain('[report.pdf](Drop%20note.assets/report.pdf)')
 })
 
-test('a file alone on its line is a card: a title edited in place, details, a preview', async ({
+test('a file alone on its line is a card, used as a bookmark card: menu, rename, preview', async ({
   page,
   request,
 }) => {
@@ -566,21 +566,38 @@ test('a file alone on its line is a card: a title edited in place, details, a pr
   await expect(offer.locator('.file-card-media svg')).toBeVisible()
   await expect(offer.locator('.file-card-details')).toHaveText(/^PDF · 3 o · \d\d\/\d\d\/\d{4} /)
 
-  // The title is the link's text: a click puts the cursor there, nothing opens.
+  // A click anywhere, its title too, selects it and opens its menu (nothing opens, no cursor).
+  const menu = page.getByRole('menu')
   await offer.locator('a').click()
-  await page.keyboard.press('End')
-  await page.keyboard.type(' (signed)')
+  await expect(offer).toHaveClass(/ProseMirror-selectednode/)
+  await expect(menu).toContainText('Preview')
+  expect(page.context().pages()).toHaveLength(1)
+
+  // Rename: the title selected, typed over; Enter ends it, the card selected again.
+  await menu.getByRole('menuitem', { name: 'Rename' }).click()
+  await expect(menu).toBeHidden()
+  await page.keyboard.type('Signed offer')
+  await page.keyboard.press('Enter')
+  await expect(offer).toHaveClass(/ProseMirror-selectednode/)
+  await expect(offer.locator('a')).toHaveText('Signed offer')
   await expect(offer.locator('.file-card-details')).toHaveText(/^offer\.pdf · 3 o/)
   await expect
     .poll(() => noteContent(request, note.id))
-    .toContain('[offer.pdf (signed)](Card%20note.assets/offer.pdf)\n\n[notes.txt](')
-  expect(page.context().pages()).toHaveLength(1)
+    .toContain('[Signed offer](Card%20note.assets/offer.pdf)\n\n[notes.txt](')
+  // F2 renames too.
+  await page.keyboard.press('F2')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' v2')
+  await page.keyboard.press('Escape')
+  await expect(offer.locator('a')).toHaveText('Signed offer v2')
 
-  // Beside the title, a click selects the card (framed); Space previews it, Space closes.
+  // Space previews the selected card, Space closes.
   const dialog = page.getByRole('dialog')
   const notes = cards.nth(1)
   await notes.locator('.file-card-details').click()
   await expect(notes).toHaveClass(/ProseMirror-selectednode/)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
   await page.keyboard.press('Space')
   await expect(dialog).toContainText('notes.txt')
   await expect(dialog.getByTestId('text-preview')).toHaveText('Codes AR24')
@@ -588,15 +605,22 @@ test('a file alone on its line is a card: a title edited in place, details, a pr
   await expect(dialog).toBeHidden()
   await expect(cards).toHaveCount(2)
 
-  // A click on the picture previews it too: a PDF in the browser's viewer, its title shown.
-  await offer.locator('.file-card-media').click()
-  await expect(dialog).toContainText('offer.pdf (signed)')
+  // A double click previews it too: a PDF in the browser's viewer, its title shown.
+  await offer.dblclick()
+  await expect(dialog).toContainText('Signed offer v2')
   await expect(dialog.getByTestId('pdf-preview')).toHaveAttribute(
     'src',
     '/files/Card%20note.assets/offer.pdf',
   )
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
+
+  // Its menu removes it from the note (the file stays when kept).
+  await offer.locator('.file-card-actions').click({ force: true })
+  await menu.getByRole('menuitem', { name: 'Remove from the note' }).click()
+  await expect(dialog).toContainText('Delete offer.pdf too?')
+  await dialog.getByRole('button', { name: 'Keep it' }).click()
+  await expect(cards).toHaveCount(1)
 })
 
 test('removing a file’s last link asks whether to delete the file too', async ({

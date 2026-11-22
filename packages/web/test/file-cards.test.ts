@@ -71,6 +71,7 @@ describe('fileCardOf', () => {
     const cards = e.view.dom.querySelectorAll('p.file-card')
     expect(cards).toHaveLength(1)
     expect(cards[0]!.querySelector('.file-card-media svg')).not.toBeNull()
+    expect(cards[0]!.querySelector('.file-card-actions')).not.toBeNull()
     expect(cards[0]!.querySelector('.file-card-details')?.textContent).toBe(
       'notes.txt · 2 Ko · 22/11/2026 14:00',
     )
@@ -142,5 +143,45 @@ describe('typing in a card', () => {
     e.commands.setTextSelection(6)
     for (const key of [' ', 'v', '2']) type(key)
     expect(e.getMarkdown().trim()).toBe(`[Notes v2](${PREFIX}notes.txt)`)
+  })
+})
+
+describe('a thumbnail', () => {
+  it('has its type’s icon over it', () => {
+    const e = setup(`[Photo](${PREFIX}photo.png)`)
+    const media = e.view.dom.querySelector('.file-card-media.has-thumbnail')!
+    expect(media.querySelector('img')?.getAttribute('src')).toBe(`${PREFIX}photo.png`)
+    expect(media.querySelector('.file-card-badge svg')).not.toBeNull()
+  })
+})
+
+/** A key pressed in the editor: whether something took it. */
+function pressKey(e: Editor, name: string) {
+  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+  e.view.dom.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+describe('renaming a card', () => {
+  it('starts with F2 on the selected card (its title selected), ends with Enter or Esc', () => {
+    const e = setup(`[Notes](${PREFIX}notes.txt)\n\nAfter.`)
+    e.view.dispatch(e.state.tr.setSelection(NodeSelection.create(e.state.doc, 0)))
+    expect(pressKey(e, 'F2')).toBe(true)
+    expect(e.state.selection.toJSON()).toEqual({ type: 'text', anchor: 1, head: 6 })
+    expect(e.view.dom.querySelector('p.file-card.is-renamed')).not.toBeNull()
+    for (const end of ['Enter', 'Escape']) {
+      e.commands.setTextSelection(3)
+      expect(pressKey(e, end)).toBe(true)
+      expect(e.state.selection).toBeInstanceOf(NodeSelection)
+      expect(e.state.selection.from).toBe(0)
+    }
+    // Nothing else changed: no new line.
+    expect(e.getMarkdown().trim()).toBe(`[Notes](${PREFIX}notes.txt)\n\nAfter.`)
+  })
+
+  it('leaves Enter and F2 alone elsewhere', () => {
+    const e = setup('Text.')
+    e.commands.setTextSelection(3)
+    expect(pressKey(e, 'F2')).toBe(false)
   })
 })

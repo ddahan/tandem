@@ -19,7 +19,7 @@ import { Database } from './database'
 import { Details, DetailsContent, DetailsSummary } from './details'
 import { DomSelection } from './dom-selection'
 import { DeletedFiles, FileChips, FileLink } from './file-chips'
-import { FileCards, type FileCardFile, type FileCardInfo } from './file-cards'
+import { FileCards, type FileCardFile, type FileCardInfo, type FileCardMenu } from './file-cards'
 import { Find } from './find'
 import { InlineCodeEnds } from './inline-code'
 import { JoinLists } from './join-lists'
@@ -60,8 +60,10 @@ export interface ExtensionOptions {
   onOpenImage?: (image: OpenedImage) => void
   /** A file card's file, as the note knows it (size, last change). */
   fileInfo?: (href: string) => FileCardInfo | undefined
-  /** A file card to preview (Space, a click on its picture). */
+  /** A file card to preview (Space, a double click). */
   onPreviewFile?: (file: FileCardFile) => void
+  /** A file card clicked: its menu. */
+  onFileMenu?: (card: FileCardMenu) => void
   /** Esc in the note that nothing in it used (extra cursors, a menu): the page's to use. */
   onEscape?: () => void
   /** A web address pasted alone (⌘V): returns whether the note took it (PasteUrl). */
@@ -127,6 +129,7 @@ export function createExtensions(options: ExtensionOptions = {}): AnyExtension[]
     FileCards.configure({
       info: options.fileInfo ?? (() => undefined),
       onPreview: options.onPreviewFile ?? null,
+      onMenu: options.onFileMenu ?? null,
     }),
     // Without a note (tests, Docs examples), no file is ever marked deleted.
     DeletedFiles.configure({ prefix: options.assetsPrefix ?? (() => '') }),

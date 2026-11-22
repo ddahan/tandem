@@ -67,6 +67,11 @@ different data folders. **Never point the dev servers or tests at the owner's da
   (`i-lucide-name`): icons are bundled at build time from what the source mentions.
   Everything clickable shows a pointer: a base rule in `main.css` covers buttons, links and
   ARIA roles; give a custom clickable element one of those (or `cursor-pointer`).
+- **Consistent interactions**: things of one kind (cards in a note, renaming, previews, links
+  in text) behave alike, as [SPEC › Interaction patterns](docs/SPEC.md#interaction-patterns)
+  says. Before adding or changing how something is clicked, selected, edited or opened, find
+  its kind there and do the same; a new kind or a changed pattern is written there, and
+  every member of the kind follows it.
 - **Page switches** must stay short: what a page shows only on hover or when needed (menus,
   toolbars, a row's buttons) is made then, not with the page; what doesn't change with the
   page isn't made again; nothing measures the layout while a page mounts. The rules are in
@@ -140,7 +145,9 @@ A change is done when:
    package or `app/install.sh` changed: `./td release` passes (it checks the app on Node 22.16
    and `app/node.env`'s). Commit `app/tandem/` only for a release; otherwise `git restore app/tandem`.
 6. A visible change was checked in a browser (dev servers), in light and dark mode.
-7. The documentation describes the new behavior, and no document describes the old one
+7. A new or changed interaction follows its kind's pattern (SPEC › Interaction patterns), or
+   the pattern changes there and for every member of the kind.
+8. The documentation describes the new behavior, and no document describes the old one
    (SPEC for behavior changes, architecture for design changes, agents guide for anything an
    agent sees).
-8. The change is committed (Conventional Commits). No secrets, no personal notes.
+9. The change is committed (Conventional Commits). No secrets, no personal notes.

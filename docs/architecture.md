@@ -477,16 +477,21 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   (`utils/file-preview.ts` says how each kind of file is shown: a PDF in an iframe, the
   browser's own viewer).
 - File cards (`editor/file-cards.ts`) are decorations, not a node: a paragraph holding only a
-  link to an attachment gets a class (the card's grid, in main.css) and two widgets (its
-  picture and its details line); the link stays the paragraph's text, so the Markdown, its
-  parsing and the round-trip don't change, and the title is edited as text. The decorations
+  link to an attachment gets a class (the card's grid, in main.css) and three widgets (its
+  picture, its details line and its ⋯ button); the link stays the paragraph's text, so the
+  Markdown, its parsing and the round-trip don't change, and the title is edited as text. The decorations
   are made again on document changes, and on `FILE_CARDS_REFRESH` when `NoteEditor` has read
   the note's files (`/api/notes/:id/attachments`: size and `modified`, after the page shows,
   and again on its server events); widgets keep their DOM while their key (address, size,
   date) is the same. PDF pictures (`utils/pdf-thumbnail.ts`) are drawn by pdf.js, loaded on
   first use (a chunk and its worker), when the browser is idle, one at a time, kept per file
-  and date for the session. Space on a selected card is a keyboard shortcut of high priority
-  (before the shortcuts that would type it).
+  and date for the session (shown with their type's icon over a corner). Clicks on a card
+  select it and call `onFileMenu`: `NoteEditor` opens one trigger-less `UDropdownMenu` next to
+  the card's ⋯ widget, through a virtual reference (a `getBoundingClientRect` function: Nuxt
+  UI merges the menu's options by copying them, which an element doesn't survive). Renaming
+  is a text selection in the card (no state of its own): clicks in that card's title then
+  place the cursor. Space, F2, Enter and Esc on a card are keyboard shortcuts of high priority
+  (before the shortcuts that would type them or leave the note).
 - Inline code (`editor/inline-code.ts`): the mark is UEditor's own (TipTap's, `excludes:
   'code'`), whose options can't be set from here, so `InlineCodeEnds` adjusts it: it takes
   `code` out of the extension manager's `splittableMarks` (Enter doesn't carry it), moves past

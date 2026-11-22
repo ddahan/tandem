@@ -295,7 +295,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
         keys: [['space']],
         label: 'Preview a file',
         description:
-          'On a file card selected with a click (beside its title), as Quick Look. Space again or Esc closes it; a click on the card’s picture previews it too.',
+          'On a file card selected with a click, as Quick Look. Space again or Esc closes it; a double click on the card previews it too.',
+      },
+      {
+        keys: [['F2']],
+        label: 'Rename a file card',
+        description: 'On a selected file card: its title, edited in place. Enter or Esc ends it.',
       },
     ],
   },

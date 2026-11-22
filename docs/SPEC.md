@@ -163,14 +163,15 @@ inside OneDrive so that it is backed up and synced.
   (a card) in an empty line or at the end of one, in the sentence (a chip) in the middle of
   one. Files over 10 MB ask for confirmation first. No maximum size.
   - **File cards**: a link to an attachment alone in its paragraph (spaces aside) is shown as
-    a card: the file's picture, big (an image itself, a PDF's first page, drawn once the note
-    is shown, or the icon of its file type), the link's text as its title, and under it the
-    file's name (its kind, `PDF`, when the title is the name), size and last change (French
-    formats). The Markdown stays a plain link: the title is the link's text, edited in place
-    (a click on it puts the cursor there); a new card's title is the file's name. A click on
-    the card's picture previews the file; a click elsewhere on the card selects it, framed
-    (⌫ removes it, the text toolbar doesn't show); Space on a selected card, or a double
-    click, previews it.
+    a card, as a bookmark card (see Interaction patterns): the file's picture, big (an image
+    itself or a PDF's first page, drawn once the note is shown, with its type's icon small over
+    its bottom right corner; or the icon of its file type, from VS Code's icons), the link's
+    text as its title, and under it the file's name (its kind, `PDF`, when the title is the
+    name), size and last change (French formats). The Markdown stays a plain link; a new card's
+    title is the file's name. A click anywhere on it selects it (framed) and opens its menu,
+    also on its ⋯ button: Preview (Space), Open in a new tab, Download, Rename (F2), Remove
+    from the note (⌫). A double click previews it. Rename selects the title, edited in place
+    (no text toolbar); Enter or Esc ends it, the card selected again.
   - **Preview** (as macOS's Quick Look), full screen with the title and the file's name and
     size: an image as large as the window lets it be, a PDF in the browser's viewer (pages
     scrolled, zoomed, searched), a video or a sound with its player, a text file (code, CSV,
@@ -614,6 +615,25 @@ why). Docs › Backups explains it all to people; this is the behavior.
   the top (in no folder) go into the inbox note: Unsorted. The rest (moving them into notes,
   removing the folders) is the owner's.
 - Safari may come later.
+
+## Interaction patterns
+
+Things of one kind behave alike: a new one follows the pattern of its kind, and a pattern that
+changes changes for all of them (and here).
+
+- **Cards in a note** (bookmarks, files; databases are selected alike): a click anywhere on one
+  selects it (framed, the focus left in the note) and opens its menu, also from its ⋯ button
+  (shown on hover, or selected); a double click opens what it shows (the website, the file's
+  preview); ⌫ removes it from the note and ⌘Z brings it back. Changing what it shows is an
+  action of its menu (Edit bookmark, Rename), done in the card.
+- **Renaming**: F2 on what is selected (a page in the tree, a file card), or Rename in its
+  menu; the name edited in place, Enter ends it.
+- **Previews**: full screen (FileViewer), with the name and details in the header and buttons
+  to open in a new tab or download; Esc or the close button closes it (Space too, for a
+  file previewed with Space).
+- **Links in text** (web links, wiki links, file chips) sit in a line of text: wiki links and
+  file chips open with a click, web links with ⌘/Ctrl-click (a click places the cursor in them,
+  to edit them).
 
 ## Interface
 
