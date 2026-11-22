@@ -1,10 +1,19 @@
 <script setup lang="ts">
-// Settings › Features: optional parts of the app (types.ts says what "off" keeps).
+// Settings › Features: optional parts of the app (types.ts says what "off" keeps). Backups are
+// one too, kept with their own settings (useBackupStatus): on, the Backup tab sets them up.
 import { keysText } from '~/utils/platform-keys'
 
 const { settings } = useSettings()
 const set = useSettingsSave()
 useHead({ title: 'Features' })
+
+const backup = useBackupStatus()
+onMounted(backup.refresh)
+const backupDescription = computed(() => {
+  const status = backup.status.value
+  if (status && !status.available) return status.reason ?? ''
+  return 'A backup of your notes every day, encrypted on this Mac and sent to storage of yours, with a safety check that tries it all. On, the Backup tab sets it up. Off, nothing is sent; its settings and key are kept.'
+})
 
 const features: {
   key: 'tags' | 'trash' | 'todos' | 'bookmarks' | 'daily' | 'favorites' | 'spellcheck'
@@ -84,5 +93,16 @@ const features: {
         </SettingsSection>
       </template>
     </template>
+    <USeparator />
+    <SettingsSection title="Backups" :description="backupDescription" for="feature-backups">
+      <template #action>
+        <USwitch
+          id="feature-backups"
+          :model-value="!!backup.status.value?.config.enabled"
+          :disabled="!backup.status.value?.available"
+          @update:model-value="backup.setEnabled"
+        />
+      </template>
+    </SettingsSection>
   </div>
 </template>

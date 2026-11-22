@@ -63,10 +63,11 @@ const CHECKS: { title: string; text: string }[] = [
 <template>
   <div class="space-y-10 text-sm" data-testid="docs-backups">
     <p class="text-muted">
-      Settings › Backup makes a backup of your notes every day, encrypts it on this Mac, and sends
-      it to storage of yours (an S3 bucket) away from it. A safety check tries the whole chain for
-      real, restoring included. Backups are part of the installed app (Docs › Install), and can be
-      turned off entirely.
+      Tandem makes a backup of your notes every day, encrypts it on this Mac, and sends it to
+      storage of yours (an S3 bucket) away from it. A safety check tries the whole chain for real,
+      restoring included. Backups are part of the installed app (Docs › Install): turn them on in
+      Settings › Features, then set them up in the Backup tab that appears. Turned off there,
+      nothing is backed up any more.
     </p>
 
     <nav aria-label="On this page" class="flex flex-wrap gap-x-4 gap-y-1">
@@ -232,9 +233,10 @@ const CHECKS: { title: string; text: string }[] = [
           few files from it in Finder.
         </li>
         <li>
-          <strong>On a new Mac:</strong> install Tandem (Docs › Install), then in Settings › Backup,
-          from the recovery kit in Passwords: the storage, the credentials, and “Use a key I have”
-          with the recovery key. Restore…, then Use as the notes folder.
+          <strong>On a new Mac:</strong> install Tandem (Docs › Install), turn on Backups in
+          Settings › Features, then in Settings › Backup, from the recovery kit in Passwords: the
+          storage, the credentials, and “Use a key I have” with the recovery key. Restore…, then Use
+          as the notes folder.
         </li>
         <li>
           <strong>Without the app:</strong> download a backup file from your storage’s console, then

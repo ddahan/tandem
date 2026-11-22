@@ -240,7 +240,7 @@ instructions).
   installer (or back): point the new one at the same notes folder.
 - One computer at a time: don't run two Tandem instances on the same folder.
 - `.tandem/tandem.db` is not a backup: it is in the same folder. **Backups** (installed app,
-  Settings › Backup): one a day, encrypted on your Mac (AES-256, the key in the Keychain and its
+  Settings › Features › Backups, then the Backup tab): one a day, encrypted on your Mac (AES-256, the key in the Keychain and its
   recovery kit in your Passwords app), sent to an S3 bucket of yours (Amazon S3, Cloudflare R2,
   Backblaze B2…), kept 30 days, 12 months and 3 years by the bucket's rules. "Check backup
   safety now" tries it all for real, restore included. Docs › Backups in the app says how to

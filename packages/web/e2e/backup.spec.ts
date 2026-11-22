@@ -1,13 +1,19 @@
-// Settings › Backup, against a fake S3 bucket (server/scripts/fake-s3.ts): set up, the recovery
+// Settings › Features › Backups, then Settings › Backup, against a fake S3 bucket (server/scripts/fake-s3.ts): set up, the recovery
 // kit, the safety check step by step, and a restore. The secrets go to a file here (the
 // installed app keeps them in the Keychain).
 import { expect, test } from '@playwright/test'
+import { api } from './helpers'
 
 test('sets up backups, checks their safety and restores one', async ({ page }) => {
   test.setTimeout(60_000)
-  await page.goto('/settings/backup')
-  const settings = page.getByTestId('backup-settings')
-  await settings.getByRole('switch').click()
+  // Off at first: no Backup tab, and its page says where to turn them on.
+  await page.goto('/settings/features')
+  const tabs = page.getByRole('navigation', { name: 'Settings' })
+  await expect(tabs.getByRole('link', { name: 'Features' })).toBeVisible()
+  await expect(tabs.getByRole('link', { name: 'Backup' })).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Backups' }).click()
+  await tabs.getByRole('link', { name: 'Backup' }).click()
+  await expect(page).toHaveURL(/\/settings\/backup$/)
 
   const storage = page.getByTestId('backup-storage')
   await storage.getByLabel('Endpoint').fill('http://localhost:3022')
@@ -60,4 +66,18 @@ test('sets up backups, checks their safety and restores one', async ({ page }) =
   await page.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(restore).toContainText('Restored and checked')
   await expect(restore).toContainText(/restored \d{4}-\d{2}-\d{2}/)
+})
+
+test('turning backups off hides the Backup tab, and its page says where they are', async ({
+  page,
+  request,
+}) => {
+  await api(request, 'PATCH', '/backup', { enabled: true })
+  await page.goto('/settings/features')
+  const tabs = page.getByRole('navigation', { name: 'Settings' })
+  await expect(tabs.getByRole('link', { name: 'Backup' })).toBeVisible()
+  await page.getByRole('switch', { name: 'Backups' }).click()
+  await expect(tabs.getByRole('link', { name: 'Backup' })).toHaveCount(0)
+  await page.goto('/settings/backup')
+  await expect(page.getByTestId('backup-off')).toContainText('Settings › Features')
 })

@@ -320,11 +320,14 @@ inside OneDrive so that it is backed up and synced.
 
 ## Backups
 
-Settings › Backup (the installed app only: its secrets need the macOS Keychain; Docker and
-development say so instead). Docs › Backups explains it all to people; this is the behavior.
+Turned on in Settings › Features › Backups, set up in Settings › Backup (the installed app only:
+its secrets need the macOS Keychain; in Docker and development the switch is disabled and says
+why). Docs › Backups explains it all to people; this is the behavior.
 
-- **Off by default**, and entirely off when turned off: no backup, no check, nothing sent. The
-  settings, credentials and key are kept for when it is back on.
+- **Off by default**, and entirely off when turned off: no backup, no check, nothing sent, and
+  no Backup tab in Settings (its address says to turn backups on in Features). The settings,
+  credentials and key are kept for when it is back on. The switch is kept with backups' own
+  settings (`backup.json`), not with the workspace's.
 - **What**: the whole notes folder (with `.tandem`: history, trash, icons; not `.DS_Store`) and
   a fresh, consistent copy of the database, in one file, with a manifest of every file's size
   and SHA-256.
@@ -769,8 +772,9 @@ development say so instead). Docs › Backups explains it all to people; this is
     (on), TODOs (off), bookmarks (off), daily notes (off), favorites (off) and spell check (the browser's, while typing in notes,
     titles and fields; off; never in the Markdown source). Turning one off only hides it: tags
     stay on their notes, TODO lines in theirs, and turned back on they show as before; agents
-    (MCP, CLI) keep every feature.
-  - **Backup**: daily encrypted backups, their safety check and restoring (see Backups).
+    (MCP, CLI) keep every feature. Backups (off) are the last switch (see Backups).
+  - **Backup**, only while backups are on: setting them up, their safety check and restoring
+    (see Backups).
 - The logo (sidebar and browser tab) is drawn in the accent color: your page in front, its lines
   in your color and the agent's amber, the agent's amber page behind. The installed app's Dock icon is the default (amber) logo: macOS keeps the image it
   got at install.

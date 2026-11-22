@@ -365,7 +365,8 @@ passes `TANDEM_BACKUP_DIR` and a plain file store (development, end-to-end tests
   `http://localhost:3013`, bucket `tandem-test`, access key `TESTKEYID0000000`, secret
   `test/secret+key`).
 
-Web: `pages/settings/backup.vue`, `BackupCheckDrawer.vue` (a slide-over following the check),
+Web: the switch in `pages/settings/features.vue` and the tab in `pages/settings.vue` share
+`useBackupStatus.ts` (one state for both); `pages/settings/backup.vue`, `BackupCheckDrawer.vue` (a slide-over following the check),
 `BackupKeyModal.vue` (key and recovery kit), `BackupRestoreModal.vue`, and `pages/docs/backups.vue`.
 Switching to a restored folder reuses the notes folder switch (`useNotesFolderSwitch.ts`).
 

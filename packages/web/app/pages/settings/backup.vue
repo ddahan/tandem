@@ -1,21 +1,16 @@
 <script setup lang="ts">
-// Settings › Backup: daily encrypted backups to an S3 bucket (the standalone app's), their
-// safety checklist, and restoring. How it works: Docs › Backups. Secrets go to the server, which
+// Settings › Backup: setting up daily encrypted backups to an S3 bucket (the standalone app's),
+// their safety checklist, and restoring. The tab shows once backups are on (Settings ›
+// Features). How it works: Docs › Backups. Secrets go to the server, which
 // keeps them in the Keychain; they never come back, except in the recovery kit (BackupKeyModal).
-import { formatDateTime, formatSize, type BackupStatus, type BackupStorage } from '@tandem/shared'
+import { formatDateTime, formatSize, type BackupStorage } from '@tandem/shared'
 
 useHead({ title: 'Backup' })
 const api = useApi()
 const showError = useApiErrorToast()
 const toast = useToast()
 
-const status = ref<BackupStatus | null>(null)
-async function refresh() {
-  status.value = await unwrap(api.backup.$get()).catch((error: unknown) => {
-    showError(error, "Can't read the backup settings")
-    return status.value
-  })
-}
+const { status, refresh } = useBackupStatus()
 onMounted(refresh)
 
 const config = computed(() => status.value?.config)
@@ -30,7 +25,6 @@ async function patch(json: Parameters<typeof api.backup.$patch>[0]['json'], fail
   }
 }
 
-const setEnabled = (value: boolean) => patch({ enabled: value }, "Can't change backups")
 const setKeySaved = (value: boolean | 'indeterminate') =>
   patch({ keySaved: value === true }, "Can't save this")
 const setFolderSynced = (value: boolean | 'indeterminate') =>
@@ -152,28 +146,22 @@ const lastCheckColor = computed(() => {
       data-testid="backup-unavailable"
     />
 
+    <UAlert
+      v-else-if="status && config && !config.enabled"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-toggle-right"
+      title="Backups are off"
+      data-testid="backup-off"
+    >
+      <template #description>
+        Turn them on in
+        <ULink to="/settings/features" class="text-primary">Settings › Features</ULink>.
+      </template>
+    </UAlert>
+
     <template v-else-if="status && config">
-      <SettingsSection
-        title="Backups"
-        :description="
-          config.enabled
-            ? 'One backup a day, and the safety check. Off, nothing is sent any more; the settings, credentials and key are kept.'
-            : 'A daily backup, encrypted, sent to an S3 bucket of yours. Off: nothing is backed up.'
-        "
-        for="backup-enabled"
-      >
-        <template #action>
-          <USwitch
-            id="backup-enabled"
-            :model-value="config.enabled"
-            @update:model-value="setEnabled"
-          />
-        </template>
-      </SettingsSection>
-
       <template v-if="config.enabled">
-        <USeparator />
-
         <SettingsSection
           title="Safety"
           description="What protects your notes now. The check tries everything: a real backup, sent, downloaded, opened and restored."
