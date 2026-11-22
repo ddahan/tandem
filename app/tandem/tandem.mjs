@@ -8082,6 +8082,7 @@ var DEFAULT_SETTINGS = {
   favorites: false,
   favoriteIds: [],
   homeRecent: true,
+  treeOneOpen: true,
   shortcutHints: true
 };
 
@@ -33245,6 +33246,7 @@ var settingsPatch = external_exports.object({
   favorites: external_exports.boolean(),
   favoriteIds: external_exports.array(external_exports.string().min(1).max(64)).max(1e3),
   homeRecent: external_exports.boolean(),
+  treeOneOpen: external_exports.boolean(),
   shortcutHints: external_exports.boolean()
 }).partial();
 var cellValue = external_exports.union([
