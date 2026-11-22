@@ -2,6 +2,8 @@
 // is focused on. Folders opened by hand stay open until closed by hand (or "Collapse all"); those
 // the tree opens itself, to show the page open, close again once another page is opened from
 // elsewhere (search, a link, a tab), so that the tree doesn't fill up with every page ever opened.
+// With one folder open at a time (`single`, the treeOneOpen setting), opening a folder, or a page
+// from elsewhere, closes every folder but those it is in.
 
 export interface Expansion {
   /** The folders open. */
@@ -12,13 +14,14 @@ export interface Expansion {
 
 /**
  * Opens the folders above the page open (`path`, its ancestors), noting those it opens. With
- * `tidy`, first closes those it had opened that the page isn't in: false while the tree has
- * the focus, so that rows never move under the pointer or the keys browsing them.
+ * `tidy`, first closes those it had opened that the page isn't in (with `single`, all those it
+ * isn't in): false while the tree has the focus, so that rows never move under the pointer or
+ * the keys browsing them.
  */
-export function reveal(state: Expansion, path: string[], tidy: boolean): Expansion {
+export function reveal(state: Expansion, path: string[], tidy: boolean, single = false): Expansion {
   let { expanded, revealed } = state
   if (tidy) {
-    const closing = new Set(revealed.filter((id) => !path.includes(id)))
+    const closing = new Set((single ? expanded : revealed).filter((id) => !path.includes(id)))
     if (closing.size) {
       expanded = expanded.filter((id) => !closing.has(id))
       revealed = revealed.filter((id) => !closing.has(id))
@@ -29,12 +32,29 @@ export function reveal(state: Expansion, path: string[], tidy: boolean): Expansi
   return { expanded: [...expanded, ...missing], revealed: [...revealed, ...missing] }
 }
 
-/** Folders opened or closed by hand (the arrow, ← →): from now on they are the owner's. */
-export function setByHand(state: Expansion, expanded: string[]): Expansion {
+/**
+ * Folders opened or closed by hand (the arrow, ← →): from now on they are the owner's. With
+ * `single`, a folder opened closes the others but those it is in (`pathTo`: its ancestors).
+ */
+export function setByHand(
+  state: Expansion,
+  expanded: string[],
+  single = false,
+  pathTo: (id: string) => string[] = () => [],
+): Expansion {
   const before = new Set(state.expanded)
   const after = new Set(expanded)
   const changed = (id: string) => before.has(id) !== after.has(id)
-  return { expanded, revealed: state.revealed.filter((id) => !changed(id)) }
+  const opened = expanded.filter((id) => !before.has(id))
+  if (single && opened.length === 1) {
+    const keep = new Set([...pathTo(opened[0]!), opened[0]!])
+    expanded = expanded.filter((id) => keep.has(id))
+  }
+  const kept = new Set(expanded)
+  return {
+    expanded,
+    revealed: state.revealed.filter((id) => !changed(id) && kept.has(id)),
+  }
 }
 
 interface Item {

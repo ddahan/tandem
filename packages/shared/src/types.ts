@@ -235,6 +235,8 @@ export interface Settings {
   favoriteIds: string[]
   /** Home lists the recently updated pages. */
   homeRecent: boolean
+  /** Opening a folder in the pages' tree closes the others (not those it is in). */
+  treeOneOpen: boolean
   /** Shortcuts' keys shown in the app (buttons, menus, tooltips); off, they still work. */
   shortcutHints: boolean
 }
@@ -260,6 +262,7 @@ export const DEFAULT_SETTINGS: Settings = {
   favorites: false,
   favoriteIds: [],
   homeRecent: true,
+  treeOneOpen: true,
   shortcutHints: true,
 }
 

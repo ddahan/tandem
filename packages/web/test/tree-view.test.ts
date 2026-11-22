@@ -35,6 +35,35 @@ describe('folders the tree opens', () => {
   })
 })
 
+describe('one folder open at a time', () => {
+  const parents: Record<string, string[]> = { a1: ['a'], a1x: ['a', 'a1'] }
+  const pathTo = (id: string) => parents[id] ?? []
+
+  it('closes the other folders when one is opened, not those it is in', () => {
+    const state = { expanded: ['a', 'b'], revealed: ['b'] }
+    expect(setByHand(state, ['a', 'b', 'a1'], true, pathTo)).toEqual({
+      expanded: ['a', 'a1'],
+      revealed: [],
+    })
+    expect(setByHand(state, ['a', 'b', 'c'], true, pathTo)).toEqual({
+      expanded: ['c'],
+      revealed: [],
+    })
+    // Closing one closes only that one.
+    expect(setByHand(state, ['b'], true, pathTo)).toEqual({ expanded: ['b'], revealed: ['b'] })
+  })
+
+  it('keeps only the folders of a page opened from elsewhere', () => {
+    const state = { expanded: ['mine', 'b'], revealed: ['b'] }
+    expect(reveal(state, ['a', 'a1'], true, true)).toEqual({
+      expanded: ['a', 'a1'],
+      revealed: ['a', 'a1'],
+    })
+    // Not while the tree has the focus.
+    expect(reveal(state, ['a'], false, true).expanded).toEqual(['mine', 'b', 'a'])
+  })
+})
+
 describe('focusing the tree on a folder', () => {
   const items = [
     { id: 'a', children: [{ id: 'a1', children: [{ id: 'a1x' }] }, { id: 'a2' }] },

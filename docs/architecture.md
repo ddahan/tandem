@@ -420,7 +420,9 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   (`tandem-tree-expanded`) and those of them the tree opened itself to show the page open
   (`tandem-tree-revealed`: `reveal` closes them for the next page unless the tree has the focus;
   `setByHand` hands one changed by hand to the owner: `UTree`'s `update:expanded`, the chevron, a
-  drop inside), and the folder it is focused on (`tandem-tree-focus`: `focusedItems` gives
+  drop inside; with the `treeOneOpen` setting both keep only the folders on the opened one's
+  path, and the tree tidies only when the page open changes, not on load or a tree change), and
+  the folder it is focused on (`tandem-tree-focus`: `focusedItems` gives
   `UTree` that folder's children; NoteTree draws the breadcrumb).
 - Bookmarks: `useBookmarks` (all of them and the inbox note's, `unsorted`, shared by the
   sidebar's `UnsortedBookmarks`, the cards, the side panel's `SideBookmarks` and the palette;

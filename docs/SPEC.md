@@ -284,6 +284,9 @@ inside OneDrive so that it is backed up and synced.
   page is opened from outside the tree (search, a link, a tab), never while the tree has the
   focus (rows don't move under the pointer or the keys). "Collapse all" (above the tree, while
   a folder is open) closes them all. Remembered.
+- **One folder open at a time** (Settings › General; on by default): opening a folder closes
+  every other one but those it is in, and so does opening a page from outside the tree (only its
+  folders stay open). Off, folders stay open as above.
 - **Focus on a folder**: "Show only its pages" in the menu of a folder (or a page with pages),
   or ⌥→ on its row, shows only what is inside it, with a breadcrumb above: ↑ (or ⌥← on a row)
   goes up one level, a folder of the breadcrumb goes to that level, the folder's own name opens

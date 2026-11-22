@@ -85,6 +85,22 @@ function saveWorkspaceName() {
 
     <USeparator />
 
+    <SettingsSection
+      title="One folder open at a time"
+      description="Opening a folder in the pages' tree, or a page in it, closes the other folders (not those it is in)."
+      for="tree-one-open"
+    >
+      <template #action>
+        <USwitch
+          id="tree-one-open"
+          :model-value="settings.treeOneOpen"
+          @update:model-value="(value) => set({ treeOneOpen: value })"
+        />
+      </template>
+    </SettingsSection>
+
+    <USeparator />
+
     <p class="text-sm text-muted">
       To install Tandem as an app or connect an agent, see
       <ULink to="/docs/install" class="text-primary">Docs › Install</ULink> and

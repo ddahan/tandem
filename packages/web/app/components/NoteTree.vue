@@ -39,24 +39,35 @@ function setExpansion(next: { expanded: string[]; revealed: string[] }) {
   if (next.revealed !== revealed.value) revealed.value = next.revealed
 }
 
-// Keep the current note visible: expand its ancestors (and close those opened for the one before).
+// Keep the current note visible: expand its ancestors, and close those opened for the one before
+// when another page opens (not when the tree changes, nor on load: folders opened by hand since
+// then would close).
 watch(
   [currentId, () => tree.nodes.value.length],
-  () => {
+  ([id], [before]) => {
     if (!currentId.value) return
-    const path = tree
-      .ancestors(currentId.value)
-      .slice(0, -1)
-      .map((n) => n.id)
-    const tidy = !treeArea.value?.contains(document.activeElement)
-    setExpansion(reveal({ expanded: expanded.value, revealed: revealed.value }, path, tidy))
+    const path = pathTo(currentId.value)
+    const tidy =
+      before !== undefined && id !== before && !treeArea.value?.contains(document.activeElement)
+    const state = { expanded: expanded.value, revealed: revealed.value }
+    setExpansion(reveal(state, path, tidy, settings.value.treeOneOpen))
   },
   { immediate: true },
 )
 
-/** Folders opened or closed by hand (UTree's arrows and keys, the chevron, a drop inside). */
+/**
+ * Folders opened or closed by hand (UTree's arrows and keys, the chevron, a drop inside). With one
+ * folder open at a time (Settings › General), opening one closes the others but those it is in.
+ */
 function expandByHand(next: string[]) {
-  setExpansion(setByHand({ expanded: expanded.value, revealed: revealed.value }, next))
+  const state = { expanded: expanded.value, revealed: revealed.value }
+  setExpansion(setByHand(state, next, settings.value.treeOneOpen, pathTo))
+}
+function pathTo(id: string) {
+  return tree
+    .ancestors(id)
+    .slice(0, -1)
+    .map((n) => n.id)
 }
 function openByHand(id: string) {
   if (!expanded.value.includes(id)) expandByHand([...expanded.value, id])

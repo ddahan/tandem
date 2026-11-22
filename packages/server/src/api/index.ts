@@ -82,6 +82,7 @@ const settingsPatch = z
     favorites: z.boolean(),
     favoriteIds: z.array(z.string().min(1).max(64)).max(1000),
     homeRecent: z.boolean(),
+    treeOneOpen: z.boolean(),
     shortcutHints: z.boolean(),
   })
   .partial()

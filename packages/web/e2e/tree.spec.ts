@@ -1,6 +1,6 @@
 // The pages' tree as it shows: focused on one folder (its breadcrumb leads back up), folders the
 // tree opened itself closing again, "Collapse all".
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { api, createNote } from './helpers'
 
 test('focuses the tree on a folder, from its menu or ⌥→, and back up with ⌥← or the breadcrumb', async ({
@@ -62,15 +62,34 @@ test('focuses the tree on a folder, from its menu or ⌥→, and back up with �
   await expect(row('Focus loose')).toBeVisible()
 })
 
+/** Opens a page from the search palette: from outside the tree, without reloading. */
+async function openFromSearch(page: Page, title: string) {
+  await page
+    .getByRole('button', { name: /Search/ })
+    .first()
+    .click()
+  await page.getByPlaceholder(/Search notes/).fill(title)
+  await page
+    .getByRole('option', { name: new RegExp(title) })
+    .first()
+    .click()
+  await expect(page.locator('.ProseMirror')).toBeVisible()
+}
+
+test.afterEach(async ({ request }) => {
+  await api(request, 'PATCH', '/settings', { treeOneOpen: true })
+})
+
 test('closes the folders it opened to show a page, keeps those opened by hand; collapses all', async ({
   page,
   request,
 }) => {
+  await api(request, 'PATCH', '/settings', { treeOneOpen: false })
   const shut = await createNote(request, 'Shut box')
-  const deep = await createNote(request, 'Shut deep', 'Deep.', 'owner', shut.id)
+  await createNote(request, 'Shut deep', 'Deep.', 'owner', shut.id)
   const mine = await createNote(request, 'Mine box')
   await createNote(request, 'Mine inside', 'Inside.', 'owner', mine.id)
-  const other = await createNote(request, 'Shut other', 'Other.')
+  await createNote(request, 'Shut other', 'Other.')
   const row = (title: string) => page.getByTestId(`tree-${title}`)
 
   // Opened by hand: stays open.
@@ -78,11 +97,11 @@ test('closes the folders it opened to show a page, keeps those opened by hand; c
   await row('Mine box').getByRole('button', { name: 'Expand' }).click()
   await expect(row('Mine inside')).toBeVisible()
 
-  // A page opened from elsewhere (a link, search): the tree opens its folder…
-  await page.goto(`/notes/${deep.id}`)
+  // A page opened from elsewhere (search, a link): the tree opens its folder…
+  await openFromSearch(page, 'Shut deep')
   await expect(row('Shut deep')).toBeVisible()
   // … and closes it again for the next page opened from elsewhere.
-  await page.goto(`/notes/${other.id}`)
+  await openFromSearch(page, 'Shut other')
   await expect(row('Shut other')).toHaveAttribute('data-current', 'true')
   await expect(row('Shut deep')).toBeHidden()
   await expect(row('Mine inside')).toBeVisible()
@@ -91,4 +110,43 @@ test('closes the folders it opened to show a page, keeps those opened by hand; c
   await page.getByRole('button', { name: 'Collapse all' }).click()
   await expect(row('Mine inside')).toBeHidden()
   await expect(page.getByRole('button', { name: 'Collapse all' })).toBeHidden()
+})
+
+test('one folder open at a time (the default): opening one closes the others', async ({
+  page,
+  request,
+}) => {
+  const first = await createNote(request, 'One first')
+  const sub = await createNote(request, 'One sub', '', 'owner', first.id)
+  await createNote(request, 'One sub page', 'In.', 'owner', sub.id)
+  const second = await createNote(request, 'One second')
+  await createNote(request, 'One second page', 'In.', 'owner', second.id)
+  const row = (title: string) => page.getByTestId(`tree-${title}`)
+  const expand = (title: string) => row(title).getByRole('button', { name: 'Expand' }).click()
+
+  await page.goto('/')
+  await expand('One first')
+  await expand('One sub')
+  // A folder inside: the one it is in stays open.
+  await expect(row('One sub page')).toBeVisible()
+  // Another one: the first closes.
+  await expand('One second')
+  await expect(row('One second page')).toBeVisible()
+  await expect(row('One sub')).toBeHidden()
+  // A page opened from elsewhere: only its folders stay open.
+  await openFromSearch(page, 'One sub page')
+  await expect(row('One sub page')).toBeVisible()
+  await expect(row('One second page')).toBeHidden()
+
+  // Off (Settings › General): folders stay open.
+  await page.goto('/settings')
+  await page.getByRole('switch', { name: 'One folder open at a time' }).click()
+  await expect
+    .poll(
+      async () => (await api<{ treeOneOpen: boolean }>(request, 'GET', '/settings')).treeOneOpen,
+    )
+    .toBe(false)
+  await expand('One second')
+  await expect(row('One second page')).toBeVisible()
+  await expect(row('One sub page')).toBeVisible()
 })
