@@ -416,6 +416,12 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
 - Several rows selected in the pages' tree: `utils/tree-selection.ts` (pure: ⌘/⇧-clicks, what
   an action acts on, the rows shown); the tree acts on them with `useTree.moveMany` /
   `moveManyToTrash`, each one undo step.
+- What the pages' tree shows: `utils/tree-view.ts` (pure). The folders open
+  (`tandem-tree-expanded`) and those of them the tree opened itself to show the page open
+  (`tandem-tree-revealed`: `reveal` closes them for the next page unless the tree has the focus;
+  `setByHand` hands one changed by hand to the owner: `UTree`'s `update:expanded`, the chevron, a
+  drop inside), and the folder it is focused on (`tandem-tree-focus`: `focusedItems` gives
+  `UTree` that folder's children; NoteTree draws the breadcrumb).
 - Bookmarks: `useBookmarks` (all of them and the inbox note's, `unsorted`, shared by the
   sidebar's `UnsortedBookmarks`, the cards, the side panel's `SideBookmarks` and the palette;
   loaded even when off, for cards already in notes, and again on `bookmarks` and `tree`

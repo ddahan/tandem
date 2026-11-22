@@ -2,12 +2,15 @@
 // The sidebar tree of pages (a page without content but with child pages shows as a folder),
 // with drag and drop (before, after or inside a node), several selected with ⌘- and ⇧-click
 // (utils/tree-selection.ts), inline renaming and a menu on each row (its ⋯ button, or a
-// right-click). Its rows are NoteTreeRow.
+// right-click). It can be focused on one folder, showing only what is inside (a breadcrumb above
+// leads back up), and closes the folders it opened itself (utils/tree-view.ts). Its rows are
+// NoteTreeRow.
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useLocalStorage } from '@vueuse/core'
 import { DELETE_FOREVER, DELETE_MANY_FOREVER, type TreeItem } from '~/composables/useTree'
 import { TREE_ROW, type DropZone } from '~/utils/tree-row'
 import { actedOn, clickRow, emptySelection, shownIds } from '~/utils/tree-selection'
+import { focusedItems, reveal, setByHand } from '~/utils/tree-view'
 import { BOOKMARK_DRAG_TYPE, BOOKMARK_FROM_TYPE } from '~/editor/bookmark'
 import { NODES_DRAG_TYPE } from '~/composables/useFavorites'
 
@@ -23,24 +26,88 @@ const appWindow = useAppWindow()
 const newPageKeys = computed(() => (appWindow.value ? ['meta', 'n'] : ['meta', 'alt', 'n']))
 
 const expanded = useLocalStorage<string[]>('tandem-tree-expanded', [])
+// The folders of `expanded` the tree opened itself (to show the page open): see utils/tree-view.
+const revealed = useLocalStorage<string[]>('tandem-tree-revealed', [])
 // The Pages section folds, as Favorites and Unsorted (remembered); making a page unfolds it.
 const sectionOpen = useLocalStorage('tandem-pages-open', true)
 const currentId = computed(() => (route.name === 'notes-id' ? String(route.params.id) : null))
+/** The tree's area: while the focus is in it, the folders it opened stay open. */
+const treeArea = useTemplateRef<HTMLElement>('treeArea')
 
-// Keep the current note visible: expand its ancestors.
+function setExpansion(next: { expanded: string[]; revealed: string[] }) {
+  if (next.expanded !== expanded.value) expanded.value = next.expanded
+  if (next.revealed !== revealed.value) revealed.value = next.revealed
+}
+
+// Keep the current note visible: expand its ancestors (and close those opened for the one before).
 watch(
   [currentId, () => tree.nodes.value.length],
   () => {
     if (!currentId.value) return
-    const ancestors = tree
+    const path = tree
       .ancestors(currentId.value)
       .slice(0, -1)
       .map((n) => n.id)
-    const missing = ancestors.filter((id) => !expanded.value.includes(id))
-    if (missing.length) expanded.value = [...expanded.value, ...missing]
+    const tidy = !treeArea.value?.contains(document.activeElement)
+    setExpansion(reveal({ expanded: expanded.value, revealed: revealed.value }, path, tidy))
   },
   { immediate: true },
 )
+
+/** Folders opened or closed by hand (UTree's arrows and keys, the chevron, a drop inside). */
+function expandByHand(next: string[]) {
+  setExpansion(setByHand({ expanded: expanded.value, revealed: revealed.value }, next))
+}
+function openByHand(id: string) {
+  if (!expanded.value.includes(id)) expandByHand([...expanded.value, id])
+}
+
+/** Whether a folder shows open (for "Collapse all"). */
+const anyExpanded = computed(() =>
+  expanded.value.some((id) => tree.childrenOf.value.get(id)?.length),
+)
+function collapseAll() {
+  setExpansion({ expanded: [], revealed: [] })
+}
+
+// --- Focus on a folder -------------------------------------------------------------------------
+
+// The tree can show only what is inside one folder (or page with pages): its breadcrumb above
+// leads back up. Remembered, as the folders open; dropped once that folder is gone.
+const focusId = useLocalStorage<string | null>('tandem-tree-focus', null, {
+  serializer: { read: (v) => v || null, write: (v) => v ?? '' },
+})
+const shownItems = computed(() => focusedItems(tree.items.value, focusId.value) ?? tree.items.value)
+watch(
+  () => tree.loaded.value && !!focusId.value && !tree.byId.value.has(focusId.value),
+  (gone) => gone && (focusId.value = null),
+  { immediate: true },
+)
+/** The folder focused on and those above it, top first. */
+const focusPath = computed(() => (focusId.value ? tree.ancestors(focusId.value) : []))
+const focusNode = computed(() => focusPath.value.at(-1))
+
+/** Shows only what is inside `id` (null: all the pages), the focus on `row` or the first row. */
+async function focusOn(id: string | null, row?: string) {
+  focusId.value = id
+  sectionOpen.value = true
+  clearSelection()
+  await nextTick()
+  const rows = treeArea.value?.querySelectorAll<HTMLElement>('[data-node-id]')
+  const target = row ? treeArea.value?.querySelector<HTMLElement>(`[data-node-id="${row}"]`) : null
+  ;(target ?? rows?.[0])?.focus()
+}
+
+/** One level up: the folder above, its row focused (the one left). */
+function focusUp() {
+  const node = focusNode.value
+  if (node) void focusOn(node.parentId, node.id)
+}
+
+/** A row that can be focused on: it holds pages (a folder, or a page with pages). */
+function canFocus(item: TreeItem) {
+  return !!item.children?.length || tree.kindOf(item.node) === 'folder'
+}
 
 // Every row opens its page (a folder too: writing in it makes it a note) in the preview tab, as
 // VS Code's explorer: a double click opens it in a tab of its own (useTabs). The arrow expands.
@@ -58,7 +125,7 @@ const selection = ref(emptySelection())
 
 /** A click on a row: ⌘ or ⇧ selects (and opens nothing), a plain click opens it. */
 function onRowClick(event: MouseEvent, item: TreeItem) {
-  const shown = shownIds(tree.items.value, expanded.value)
+  const shown = shownIds(shownItems.value, expanded.value)
   const result = clickRow(selection.value, event, item.id, shown, currentId.value)
   selection.value = result.selection
   if (!result.selecting) open(item)
@@ -81,9 +148,9 @@ function actedOnFrom(item: TreeItem) {
 }
 
 function toggle(id: string) {
-  expanded.value = expanded.value.includes(id)
-    ? expanded.value.filter((x) => x !== id)
-    : [...expanded.value, id]
+  expandByHand(
+    expanded.value.includes(id) ? expanded.value.filter((x) => x !== id) : [...expanded.value, id],
+  )
 }
 
 // --- Renaming ------------------------------------------------------------------------------
@@ -159,9 +226,10 @@ async function moveSibling(item: TreeItem, step: -1 | 1) {
 }
 
 /**
- * Keys on a focused row (arrows, → ← are the tree's own): ↵ opens the page in a tab of its own
- * (a double click), ⌘⌫ (or Delete) to the trash, F2 to rename, ⌥↑/⌥↓ to reorder. Listed on the
- * Shortcuts page and in the row's menu.
+ * Keys on a focused row (arrows, → ← are the tree's own: Finder's, open or close, or to the first
+ * page inside or the one above): ↵ opens the page in a tab of its own (a double click), ⌘⌫ (or
+ * Delete) to the trash, F2 to rename, ⌥↑/⌥↓ to reorder, ⌥→ focuses the tree on the row's folder
+ * and ⌥← goes up a level. Listed on the Shortcuts page and in the row's menu.
  */
 function onRowKeydown(event: KeyboardEvent, item: TreeItem) {
   if (renamingId.value) return
@@ -183,12 +251,26 @@ function onRowKeydown(event: KeyboardEvent, item: TreeItem) {
     handle(() => startRename(item))
   } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     handle(() => moveSibling(item, event.key === 'ArrowUp' ? -1 : 1))
+  } else if (event.altKey && event.key === 'ArrowRight' && canFocus(item)) {
+    handle(() => focusOn(item.id))
+  } else if (event.altKey && event.key === 'ArrowLeft' && focusId.value) {
+    handle(focusUp)
   }
 }
 
 // Browsing with the arrows previews the page reached, as a click does (VS Code's explorer), once
-// the keys pause: holding ↓ doesn't open every page on the way.
-const BROWSE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'])
+// the keys pause: holding ↓ doesn't open every page on the way. → and ← too, when they move to
+// another row (into a folder, up to its parent) rather than open or close one.
+const BROWSE_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
 let browsing = false
 let browseTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(browseTimer))
@@ -213,8 +295,15 @@ async function createInside(item: TreeItem | null) {
   // Its title takes the focus once the page shows: the menu must not take it back meanwhile.
   focusWillMove()
   sectionOpen.value = true
-  if (item && !expanded.value.includes(item.id)) expanded.value = [...expanded.value, item.id]
+  if (item) openByHand(item.id)
   await tree.createPage(item?.id ?? null)
+}
+
+/** The "+" above the tree (and its menu): a page at the top, or in the folder focused on. */
+async function createHere() {
+  focusWillMove()
+  sectionOpen.value = true
+  await tree.createPage(focusId.value)
 }
 
 function menu(item: TreeItem): DropdownMenuItem[][] {
@@ -233,6 +322,16 @@ function menu(item: TreeItem): DropdownMenuItem[][] {
         onSelect: () => void createInside(item),
       },
       ...favoriteItems([item.id]),
+      ...(canFocus(item) && item.id !== focusId.value
+        ? [
+            {
+              label: 'Show only its pages',
+              icon: 'i-lucide-focus',
+              kbds: ['alt', 'arrowright'],
+              onSelect: () => void focusOn(item.id),
+            },
+          ]
+        : []),
     ],
     [
       { label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => startRename(item) },
@@ -376,8 +475,17 @@ const rootMenu = computed<DropdownMenuItem[]>(() => [
     label: 'New page',
     icon: 'i-lucide-file-plus',
     kbds: newPageKeys.value,
-    onSelect: () => void createInside(null),
+    onSelect: () => void createHere(),
   },
+  ...(focusId.value
+    ? [
+        {
+          label: 'Show all pages',
+          icon: 'i-lucide-list-tree',
+          onSelect: () => void focusOn(null),
+        },
+      ]
+    : []),
 ])
 
 // A right-click opens the menu of the row under the pointer (the root menu elsewhere), or the
@@ -462,7 +570,7 @@ async function onDrop(event: DragEvent, item: TreeItem) {
   const moveTo = (parentId: string | null, index?: number) =>
     ids.length > 1 ? tree.moveMany(ids, parentId, index) : tree.move(ids[0]!, parentId, index)
   if (zone === 'inside') {
-    if (!expanded.value.includes(item.id)) expanded.value = [...expanded.value, item.id]
+    openByHand(item.id)
     await moveTo(item.id)
     return
   }
@@ -472,19 +580,35 @@ async function onDrop(event: DragEvent, item: TreeItem) {
   await moveTo(parentId, index)
 }
 
+/** Dropped below the rows: to the top, or into the folder focused on. */
 function onDropOnRoot(event: DragEvent) {
+  dropInto(event, focusId.value)
+}
+
+/** Dropped on the breadcrumb: into that folder (null: the top). */
+function dropInto(event: DragEvent, parentId: string | null) {
   event.preventDefault()
   const ids = dragged.value
   reset()
+  if (!ids.length || (parentId && ids.some((id) => tree.isWithin(parentId, id)))) return
   if (ids.length > 1) {
     selection.value = emptySelection()
-    void tree.moveMany(ids, null)
-  } else if (ids[0]) void tree.move(ids[0], null).catch(showError)
+    void tree.moveMany(ids, parentId)
+  } else if (ids[0]) void tree.move(ids[0], parentId).catch(showError)
+}
+
+/** A breadcrumb a drag is over: rows dragged from the tree can go there. */
+const crumbOver = ref<string | null>(null)
+function onCrumbDragOver(event: DragEvent, key: string) {
+  if (!dragged.value.length) return
+  event.preventDefault()
+  crumbOver.value = key
 }
 
 function reset() {
   dragged.value = []
   dropTarget.value = null
+  crumbOver.value = null
 }
 
 // Each row reads what concerns it (NoteTreeRow): this component's own template names none of
@@ -529,17 +653,90 @@ provide(TREE_ROW, {
         </span>
         Pages
       </button>
-      <UTooltip text="New page" :kbds="newPageKeys">
+      <div class="flex items-center">
+        <UTooltip v-if="sectionOpen && anyExpanded" text="Collapse all">
+          <UButton
+            icon="i-lucide-chevrons-down-up"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Collapse all"
+            @click="collapseAll"
+          />
+        </UTooltip>
+        <UTooltip
+          :text="focusNode ? `New page in “${focusNode.title}”` : 'New page'"
+          :kbds="focusNode ? undefined : newPageKeys"
+        >
+          <UButton
+            icon="i-lucide-plus"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="New page"
+            @click="createHere"
+          />
+        </UTooltip>
+      </div>
+    </div>
+
+    <!-- Focused on a folder: the way back up. Rows dragged onto a crumb go into it. -->
+    <nav
+      v-if="sectionOpen && focusNode"
+      class="flex min-w-0 items-center gap-0.5 ps-1 pe-2.5 pb-1 text-xs text-muted"
+      aria-label="Focused folder"
+      data-testid="tree-focus"
+    >
+      <UTooltip text="Up one level" :kbds="['alt', 'arrowleft']">
         <UButton
-          icon="i-lucide-plus"
+          icon="i-lucide-arrow-up"
           size="xs"
           color="neutral"
           variant="ghost"
-          aria-label="New page"
-          @click="createInside(null)"
+          aria-label="Up one level"
+          :class="crumbOver === 'up' && 'ring-2 ring-primary ring-inset'"
+          @click="focusUp"
+          @dragover="onCrumbDragOver($event, 'up')"
+          @dragleave="crumbOver = null"
+          @drop="dropInto($event, focusNode.parentId)"
         />
       </UTooltip>
-    </div>
+      <template v-for="node in focusPath.slice(0, -1)" :key="node.id">
+        <button
+          type="button"
+          class="min-w-0 shrink truncate rounded px-0.5 hover:text-default"
+          :class="crumbOver === node.id && 'ring-2 ring-primary ring-inset'"
+          @click="focusOn(node.id, focusNode.id)"
+          @dragover="onCrumbDragOver($event, node.id)"
+          @dragleave="crumbOver = null"
+          @drop="dropInto($event, node.id)"
+        >
+          {{ node.title }}
+        </button>
+        <UIcon name="i-lucide-chevron-right" class="size-3 shrink-0" />
+      </template>
+      <button
+        type="button"
+        class="flex min-w-0 shrink-[0.5] items-center gap-1 rounded px-0.5 font-medium text-highlighted hover:underline"
+        :title="`Open “${focusNode.title}”`"
+        data-testid="tree-focus-current"
+        @click="tabs.preview(`/notes/${focusNode.id}`)"
+      >
+        <NodeIcon :icon="focusNode.icon" :kind="tree.kindOf(focusNode)" />
+        <span class="truncate">{{ focusNode.title }}</span>
+      </button>
+      <UTooltip text="Show all pages">
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Show all pages"
+          class="ms-auto"
+          @click="focusOn(null, focusNode.id)"
+        />
+      </UTooltip>
+    </nav>
 
     <div
       v-if="sectionOpen"
@@ -551,18 +748,20 @@ provide(TREE_ROW, {
     >
       <UContextMenu :items="contextItems" :content="keepMovedFocus">
         <div
+          ref="treeArea"
           class="min-h-full pb-6"
           data-testid="tree-menu-area"
           @keydown.capture="onTreeKeydown"
           @focusin="onTreeFocusin"
         >
           <UTree
-            v-model:expanded="expanded"
-            :items="tree.items.value"
+            :expanded="expanded"
+            :items="shownItems"
             :get-key="(item: TreeItem) => item.id"
             :on-select="onSelect"
             :ui="{ listWithChildren: 'ms-3 border-s border-default ps-1' }"
             size="sm"
+            @update:expanded="expandByHand"
           >
             <template #item-wrapper="{ item, expanded: isExpanded }">
               <NoteTreeRow :item="item" :expanded="isExpanded" />
@@ -570,7 +769,17 @@ provide(TREE_ROW, {
           </UTree>
 
           <UEmpty
-            v-if="tree.loaded.value && !tree.items.value.length"
+            v-if="focusNode && !shownItems.length"
+            icon="i-lucide-folder-open"
+            :title="`Nothing in “${focusNode.title}”`"
+            :actions="[
+              { label: 'New page', icon: 'i-lucide-plus', onClick: () => void createHere() },
+            ]"
+            size="sm"
+            variant="naked"
+          />
+          <UEmpty
+            v-else-if="tree.loaded.value && !tree.items.value.length"
             icon="i-lucide-notebook-pen"
             title="No pages yet"
             description="Create your first page."

@@ -172,7 +172,17 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: 'Previous or next item',
         description: 'Previews it, as a click does, once you stop on it.',
       },
-      { keys: [['arrowright'], ['arrowleft']], label: 'Expand or collapse' },
+      {
+        keys: [['arrowright'], ['arrowleft']],
+        label: 'Expand or collapse',
+        description: 'Or, as in Finder, to the first page inside, or to the folder above.',
+      },
+      {
+        keys: [['alt', 'arrowright']],
+        label: 'Show only its pages',
+        description: 'Focuses the tree on the folder: a breadcrumb above leads back up.',
+      },
+      { keys: [['alt', 'arrowleft']], label: 'Up one level (focused on a folder)' },
       {
         keys: [['enter']],
         label: 'Open in its own tab',

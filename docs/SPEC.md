@@ -278,6 +278,19 @@ inside OneDrive so that it is backed up and synced.
   preview tab, a double click in a tab of its own (see Tabs); its arrow expands it. Renaming is
   F2 or the menu. The "+" above the tree makes a page. The Pages section folds (remembered); making a page unfolds it. A new page opens with its title selected, however it was
   created (button, menu, shortcut): typing replaces it.
+- **Open folders**: the arrows work as in Finder (→ opens a folder, or goes to its first page; ←
+  closes it, or goes to the folder above). A folder opened by hand stays open until closed. The
+  tree opens the folders above the page open; those it opened itself close again once another
+  page is opened from outside the tree (search, a link, a tab), never while the tree has the
+  focus (rows don't move under the pointer or the keys). "Collapse all" (above the tree, while
+  a folder is open) closes them all. Remembered.
+- **Focus on a folder**: "Show only its pages" in the menu of a folder (or a page with pages),
+  or ⌥→ on its row, shows only what is inside it, with a breadcrumb above: ↑ (or ⌥← on a row)
+  goes up one level, a folder of the breadcrumb goes to that level, the folder's own name opens
+  it, × shows all the pages again. Rows dropped on ↑ or on a folder of the breadcrumb go there,
+  dropped below the rows into the folder. The "+" makes the page in that folder. Remembered;
+  gone with the folder (deleted, to the trash). The page open may be outside it: the tree
+  doesn't move for it.
 - Above a note's title, the pages it is in (a small breadcrumb, each a link; none for a page at
   the top): the tab says which page this is.
 - Tags on notes (stored in SQLite), when tags are on (Settings › Features; off by default).
