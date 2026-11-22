@@ -3874,49 +3874,49 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize2(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative4, options, skipNormalization) {
+    function resolveComponent(base, relative6, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse5(serialize2(base, options), options);
-        relative4 = parse5(serialize2(relative4, options), options);
+        relative6 = parse5(serialize2(relative6, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative4.scheme) {
-        target.scheme = relative4.scheme;
-        target.userinfo = relative4.userinfo;
-        target.host = relative4.host;
-        target.port = relative4.port;
-        target.path = removeDotSegments(relative4.path || "");
-        target.query = relative4.query;
+      if (!options.tolerant && relative6.scheme) {
+        target.scheme = relative6.scheme;
+        target.userinfo = relative6.userinfo;
+        target.host = relative6.host;
+        target.port = relative6.port;
+        target.path = removeDotSegments(relative6.path || "");
+        target.query = relative6.query;
       } else {
-        if (relative4.userinfo !== void 0 || relative4.host !== void 0 || relative4.port !== void 0) {
-          target.userinfo = relative4.userinfo;
-          target.host = relative4.host;
-          target.port = relative4.port;
-          target.path = removeDotSegments(relative4.path || "");
-          target.query = relative4.query;
+        if (relative6.userinfo !== void 0 || relative6.host !== void 0 || relative6.port !== void 0) {
+          target.userinfo = relative6.userinfo;
+          target.host = relative6.host;
+          target.port = relative6.port;
+          target.path = removeDotSegments(relative6.path || "");
+          target.query = relative6.query;
         } else {
-          if (!relative4.path) {
+          if (!relative6.path) {
             target.path = base.path;
-            if (relative4.query !== void 0) {
-              target.query = relative4.query;
+            if (relative6.query !== void 0) {
+              target.query = relative6.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative4.path[0] === "/") {
-              target.path = removeDotSegments(relative4.path);
+            if (relative6.path[0] === "/") {
+              target.path = removeDotSegments(relative6.path);
             } else {
               if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
-                target.path = "/" + relative4.path;
+                target.path = "/" + relative6.path;
               } else if (!base.path) {
-                target.path = relative4.path;
+                target.path = relative6.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative4.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative6.path;
               }
               target.path = removeDotSegments(target.path);
             }
-            target.query = relative4.query;
+            target.query = relative6.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3924,7 +3924,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative4.fragment;
+      target.fragment = relative6.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -7200,9 +7200,395 @@ var require_dist = __commonJS({
 });
 
 // ../cli/src/cli.ts
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile as readFile2 } from "node:fs/promises";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
+
+// ../server/src/backup/secrets.ts
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+var KEYCHAIN_SERVICE = "Tandem backup";
+function keychainStore(service = KEYCHAIN_SERVICE) {
+  const run4 = promisify(execFile);
+  return {
+    label: "the macOS Keychain",
+    async get(name) {
+      try {
+        const { stdout } = await run4("security", [
+          "find-generic-password",
+          "-s",
+          service,
+          "-a",
+          name,
+          "-w"
+        ]);
+        return Buffer.from(stdout.trim(), "base64").toString("utf8");
+      } catch (error62) {
+        if (error62.code === 44) return null;
+        throw new Error(`Can't read the Keychain: ${error62.message}`, { cause: error62 });
+      }
+    },
+    async set(name, value) {
+      const encoded = Buffer.from(value, "utf8").toString("base64");
+      await new Promise((resolve5, reject) => {
+        const child = spawn("security", ["-i"], { stdio: ["pipe", "ignore", "pipe"] });
+        let errors = "";
+        child.stderr.on("data", (chunk) => errors += chunk.toString());
+        child.on("error", reject);
+        child.on(
+          "close",
+          (code) => code === 0 && !errors.trim() ? resolve5() : reject(new Error(`Can't write in the Keychain: ${errors.trim() || `exit ${code}`}`))
+        );
+        child.stdin.end(`add-generic-password -U -s "${service}" -a ${name} -w ${encoded}
+`);
+      });
+    },
+    async delete(name) {
+      await run4("security", ["delete-generic-password", "-s", service, "-a", name]).catch(() => {
+      });
+    }
+  };
+}
+
+// ../server/src/backup/crypto.ts
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  timingSafeEqual
+} from "node:crypto";
+var MAGIC = Buffer.from("TANDEMB1");
+var KEY_ID_LENGTH = 8;
+var PREFIX_LENGTH = 7;
+var HEADER_LENGTH = MAGIC.length + KEY_ID_LENGTH + PREFIX_LENGTH;
+var CHUNK = 64 * 1024;
+var TAG = 16;
+var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+var BackupKeyError = class extends Error {
+};
+function generateKey() {
+  return randomBytes(32);
+}
+function keyHash(key) {
+  return createHash("sha256").update("tandem-backup-key\0").update(key).digest();
+}
+function keyFingerprint(key) {
+  const hex3 = keyHash(key).subarray(0, 4).toString("hex");
+  return `${hex3.slice(0, 4)}-${hex3.slice(4)}`;
+}
+function keyId(key) {
+  return keyHash(key).subarray(0, KEY_ID_LENGTH);
+}
+function encodeRecoveryKey(key) {
+  const bytes2 = Buffer.concat([key, createHash("sha256").update(key).digest().subarray(0, 2)]);
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of bytes2) {
+    value = value << 8 | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += ALPHABET[value >>> bits - 5 & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += ALPHABET[value << 5 - bits & 31];
+  return out.match(/.{1,5}/g).join("-");
+}
+function decodeRecoveryKey(text4) {
+  const clean2 = text4.toUpperCase().replace(/[\s-]/g, "");
+  if (clean2.length !== 55 || [...clean2].some((char) => !ALPHABET.includes(char))) {
+    throw new BackupKeyError("This is not a recovery key: 55 letters and digits, in 11 groups.");
+  }
+  let bits = 0;
+  let value = 0;
+  const bytes2 = [];
+  for (const char of clean2) {
+    value = (value << 5 | ALPHABET.indexOf(char)) & 65535;
+    bits += 5;
+    if (bits >= 8) {
+      bytes2.push(value >>> bits - 8 & 255);
+      bits -= 8;
+    }
+  }
+  const all = Buffer.from(bytes2.slice(0, 34));
+  const key = all.subarray(0, 32);
+  const check2 = createHash("sha256").update(key).digest().subarray(0, 2);
+  if (!timingSafeEqual(check2, all.subarray(32, 34))) {
+    throw new BackupKeyError("This recovery key has a typo: check it letter by letter.");
+  }
+  return Buffer.from(key);
+}
+function prefixOf(header2) {
+  return header2.subarray(MAGIC.length + KEY_ID_LENGTH);
+}
+function nonce(prefix, index2, last) {
+  const value = Buffer.alloc(12);
+  prefix.copy(value, 0);
+  value.writeUInt32BE(index2, PREFIX_LENGTH);
+  value[11] = last ? 1 : 0;
+  return value;
+}
+async function* blocks(source, size) {
+  let pending = Buffer.alloc(0);
+  for await (const piece of source) {
+    pending = pending.length ? Buffer.concat([pending, piece]) : Buffer.from(piece);
+    while (pending.length >= size) {
+      yield pending.subarray(0, size);
+      pending = pending.subarray(size);
+    }
+  }
+  yield pending;
+}
+async function* encrypt(source, key) {
+  const header2 = Buffer.concat([MAGIC, keyId(key), randomBytes(PREFIX_LENGTH)]);
+  const prefix = header2.subarray(MAGIC.length + KEY_ID_LENGTH);
+  yield header2;
+  let index2 = 0;
+  let previous = null;
+  const seal = (plain, last) => {
+    const cipher = createCipheriv("aes-256-gcm", key, nonce(prefix, index2++, last));
+    cipher.setAAD(header2);
+    return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+  };
+  for await (const block of blocks(source, CHUNK)) {
+    if (previous) yield seal(previous, false);
+    previous = block;
+  }
+  yield seal(previous ?? Buffer.alloc(0), true);
+}
+function inspectHeader(header2, key) {
+  const backup = header2.length >= HEADER_LENGTH && header2.subarray(0, MAGIC.length).equals(MAGIC);
+  const id = header2.subarray(MAGIC.length, MAGIC.length + KEY_ID_LENGTH);
+  return { backup, keyMatches: backup && !!key && id.equals(keyId(key)) };
+}
+async function* decrypt(source, key) {
+  let header2 = null;
+  let index2 = 0;
+  let previous = null;
+  const open3 = (sealed, last) => {
+    if (sealed.length < TAG) throw new BackupKeyError("This backup file is incomplete.");
+    const decipher = createDecipheriv("aes-256-gcm", key, nonce(prefixOf(header2), index2++, last));
+    decipher.setAAD(header2);
+    decipher.setAuthTag(sealed.subarray(sealed.length - TAG));
+    try {
+      return Buffer.concat([
+        decipher.update(sealed.subarray(0, sealed.length - TAG)),
+        decipher.final()
+      ]);
+    } catch {
+      throw new BackupKeyError("This backup file was changed or cut short: it fails its check.");
+    }
+  };
+  for await (const block of blocks(
+    headerFirst(source, (value) => header2 = value),
+    CHUNK + TAG
+  )) {
+    if (previous) yield open3(previous, false);
+    previous = block;
+  }
+  yield open3(previous ?? Buffer.alloc(0), true);
+  async function* headerFirst(input2, take) {
+    let pending = Buffer.alloc(0);
+    let taken = false;
+    for await (const piece of input2) {
+      if (taken) {
+        yield piece;
+        continue;
+      }
+      pending = Buffer.concat([pending, piece]);
+      if (pending.length >= HEADER_LENGTH) {
+        const value = Buffer.from(pending.subarray(0, HEADER_LENGTH));
+        const { backup, keyMatches } = inspectHeader(value, key);
+        if (!backup) throw new BackupKeyError("This is not a Tandem backup file.");
+        if (!keyMatches) {
+          throw new BackupKeyError("This backup was made with another encryption key.");
+        }
+        take(value);
+        taken = true;
+        yield pending.subarray(HEADER_LENGTH);
+      }
+    }
+    if (!taken) throw new BackupKeyError("This is not a Tandem backup file.");
+  }
+}
+
+// ../server/src/backup/archive.ts
+import { createHash as createHash2 } from "node:crypto";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
+import { pipeline, Readable } from "node:stream";
+import { createGunzip, createGzip } from "node:zlib";
+var MANIFEST = "tandem-backup.json";
+var NOTES = "notes/";
+function skipped(path) {
+  const name = path.split("/").at(-1);
+  return name === ".DS_Store" || /^\.tandem\/tandem\.db(-wal|-shm)?$/.test(path) || path.startsWith(".tandem/") && name.endsWith(".tmp");
+}
+async function walk(root) {
+  const dirs = [];
+  const files = [];
+  const visit2 = async (folder) => {
+    const entries = await readdir(folder, { withFileTypes: true });
+    for (const item of entries.toSorted((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(folder, item.name);
+      const rel = relative(root, path).split(sep).join("/");
+      if (item.isDirectory()) {
+        dirs.push(rel);
+        await visit2(path);
+      } else if (item.isFile() && !skipped(rel)) {
+        files.push(rel);
+      }
+    }
+  };
+  await visit2(root);
+  return { dirs, files };
+}
+var BLOCK = 512;
+function octal(value, length) {
+  return `${value.toString(8).padStart(length - 1, "0")}\0`;
+}
+function header(name, size, type, mtime) {
+  const block = Buffer.alloc(BLOCK);
+  block.write(name.slice(0, 99), 0, "utf8");
+  block.write(octal(type === "5" ? 493 : 420, 8), 100);
+  block.write(octal(0, 8), 108);
+  block.write(octal(0, 8), 116);
+  block.write(octal(size, 12), 124);
+  block.write(octal(Math.floor(mtime / 1e3), 12), 136);
+  block.write("        ", 148);
+  block.write(type, 156);
+  block.write("ustar\0", 257);
+  block.write("00", 263);
+  let sum = 0;
+  for (const byte of block) sum += byte;
+  block.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+  return block;
+}
+function padding(size) {
+  return Buffer.alloc((BLOCK - size % BLOCK) % BLOCK);
+}
+function paxRecord(key, value) {
+  const body = ` ${key}=${value}
+`;
+  let length = Buffer.byteLength(body);
+  while (Buffer.byteLength(`${length}${body}`) !== length)
+    length = Buffer.byteLength(`${length}${body}`);
+  return `${length}${body}`;
+}
+function* entry(path, type, data, mtime) {
+  if (Buffer.byteLength(path) > 99 || /[^\x20-\x7e]/.test(path)) {
+    const pax = Buffer.from(paxRecord("path", path));
+    yield header("PaxHeader", pax.length, "x", mtime);
+    yield pax;
+    yield padding(pax.length);
+  }
+  yield header(path.replace(/[^\x20-\x7e]/g, "_"), data.length, type, mtime);
+  if (data.length) {
+    yield data;
+    yield padding(data.length);
+  }
+}
+function createArchive(notesDir, databaseCopy, now, onManifest) {
+  async function* tar() {
+    const { dirs, files } = await walk(notesDir);
+    const manifest2 = { format: 1, createdAt: now, pages: 0, files: [] };
+    for (const dir of dirs) yield* entry(`${NOTES}${dir}/`, "5", Buffer.alloc(0), now);
+    const all = files.map((path) => ({ path, from: join(notesDir, path) }));
+    all.push({ path: ".tandem/tandem.db", from: databaseCopy });
+    for (const { path, from } of all) {
+      const data = await readFile(from).catch(() => null);
+      if (!data) continue;
+      manifest2.files.push({
+        path,
+        size: data.length,
+        sha256: createHash2("sha256").update(data).digest("hex")
+      });
+      if (path.endsWith(".md") && !path.startsWith(".tandem/")) manifest2.pages++;
+      yield* entry(`${NOTES}${path}`, "0", data, now);
+    }
+    yield* entry(MANIFEST, "0", Buffer.from(JSON.stringify(manifest2, null, 2)), now);
+    yield Buffer.alloc(BLOCK * 2);
+    onManifest?.(manifest2);
+  }
+  return pipeline(Readable.from(tar()), createGzip(), () => {
+  });
+}
+function safePath(path) {
+  if (!path.startsWith(NOTES)) return null;
+  const rel = path.slice(NOTES.length).replace(/\/$/, "");
+  if (!rel || rel.startsWith("/") || rel.split("/").some((part) => part === ".." || part === "")) {
+    return null;
+  }
+  return rel;
+}
+var ArchiveError = class extends Error {
+};
+async function extractArchive(gzipped, target) {
+  const gunzip = pipeline(Readable.from(gzipped), createGunzip(), () => {
+  });
+  let pending = Buffer.alloc(0);
+  let manifest2 = null;
+  const written = /* @__PURE__ */ new Map();
+  let paxPath = null;
+  let ended = false;
+  const iterator = gunzip[Symbol.asyncIterator]();
+  const need = async (length) => {
+    while (pending.length < length) {
+      const next = await iterator.next();
+      if (next.done) throw new ArchiveError("The archive is incomplete.");
+      pending = Buffer.concat([pending, next.value]);
+    }
+  };
+  const take = async (length) => {
+    await need(length);
+    const value = pending.subarray(0, length);
+    pending = pending.subarray(length);
+    return Buffer.from(value);
+  };
+  await mkdir(target, { recursive: true });
+  while (!ended) {
+    const block = await take(BLOCK);
+    if (block.every((byte) => byte === 0)) {
+      ended = true;
+      break;
+    }
+    const size = Number.parseInt(
+      block.toString("latin1", 124, 136).replace(/\0.*$/, "").trim() || "0",
+      8
+    );
+    const type = String.fromCharCode(block[156]);
+    const rawName = block.toString("utf8", 0, 100).replace(/\0.*$/s, "");
+    const data = await take(size);
+    await take((BLOCK - size % BLOCK) % BLOCK);
+    if (type === "x") {
+      const match2 = /\d+ path=(.*)\n/.exec(data.toString("utf8"));
+      paxPath = match2?.[1] ?? null;
+      continue;
+    }
+    const name = paxPath ?? rawName;
+    paxPath = null;
+    if (name === MANIFEST) {
+      manifest2 = JSON.parse(data.toString("utf8"));
+      continue;
+    }
+    const rel = safePath(name);
+    if (!rel) throw new ArchiveError(`Unexpected path in the archive: ${name}`);
+    const path = join(target, ...rel.split("/"));
+    if (type === "5") {
+      await mkdir(path, { recursive: true });
+    } else if (type === "0" || type === "\0") {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, data);
+      written.set(rel, createHash2("sha256").update(data).digest("hex"));
+    }
+  }
+  if (!manifest2) throw new ArchiveError("The archive has no manifest: it is incomplete.");
+  const mismatches = manifest2.files.filter((file2) => written.get(file2.path) !== file2.sha256).map((file2) => file2.path);
+  return { manifest: manifest2, mismatches };
+}
 
 // ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/client/utils.js
 var mergePath = (base, path) => {
@@ -7813,9 +8199,9 @@ var eurosAndCents = new Intl.NumberFormat(LOCALE, {
 function formatMoney(value, cents = !Number.isInteger(value)) {
   return (cents ? eurosAndCents : euros).format(value);
 }
-function formatSize(bytes) {
+function formatSize(bytes2) {
   const units = ["o", "Ko", "Mo", "Go"];
-  let value = bytes;
+  let value = bytes2;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
@@ -8004,14 +8390,14 @@ function viewRows(database) {
   const sort = database.sort;
   const column = sort && columns.get(sort.column);
   if (sort && column) {
-    const sign = sort.direction === "asc" ? 1 : -1;
+    const sign2 = sort.direction === "asc" ? 1 : -1;
     rows = rows.map((row, index2) => ({ row, index: index2 })).toSorted((a, b) => {
       const x = a.row.cells[column.id];
       const y = b.row.cells[column.id];
       if (column.type !== "checkbox" && (isEmpty(x) || isEmpty(y))) {
         return isEmpty(x) === isEmpty(y) ? a.index - b.index : isEmpty(x) ? 1 : -1;
       }
-      return sign * compare(x, y, column) || a.index - b.index;
+      return sign2 * compare(x, y, column) || a.index - b.index;
     }).map(({ row }) => row);
   }
   return rows;
@@ -8142,10 +8528,10 @@ function dayLabel(iso, today = isoDate()) {
   const month = MONTHS[date5.getMonth()];
   const year = date5.getFullYear() === dateOf(today).getFullYear() ? "" : ` ${date5.getFullYear()}`;
   const long = `${weekday.slice(0, 3)} ${date5.getDate()} ${month}${year}`;
-  const relative4 = iso === today ? "Today" : iso === addDays(today, -1) ? "Yesterday" : iso === addDays(today, 1) ? "Tomorrow" : null;
+  const relative6 = iso === today ? "Today" : iso === addDays(today, -1) ? "Yesterday" : iso === addDays(today, 1) ? "Tomorrow" : null;
   return {
-    title: relative4 ? `${relative4}, ${long}` : long,
-    short: relative4 ?? `${weekday.slice(0, 3)} ${date5.getDate()} ${month.slice(0, 3)}${year}`
+    title: relative6 ? `${relative6}, ${long}` : long,
+    short: relative6 ?? `${weekday.slice(0, 3)} ${date5.getDate()} ${month.slice(0, 3)}${year}`
   };
 }
 var TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/gm;
@@ -8316,10 +8702,10 @@ function addMonths(iso, months) {
 function eventDays(event, from, to) {
   const last = event.until && event.until < to ? event.until : to;
   if (event.date > last) return [];
-  const skipped = new Set(event.skipped);
+  const skipped2 = new Set(event.skipped);
   const days = [];
   const push = (day) => {
-    if (day >= from && day <= last && !skipped.has(day)) days.push(day);
+    if (day >= from && day <= last && !skipped2.has(day)) days.push(day);
   };
   switch (event.repeat) {
     case null:
@@ -8376,6 +8762,16 @@ function agendaLine(item) {
     item.until && `until ${item.until}`
   ].filter(Boolean).join(", ");
   return `- [${item.checked ? "x" : " "}] ${timeLabel(item)} ${item.title}  (${about})`;
+}
+
+// ../shared/src/backup.ts
+var BACKUP_RETENTION_DAYS = {
+  daily: 30,
+  monthly: 365,
+  yearly: 1096
+};
+function backupTierPrefix(prefix, tier) {
+  return `${prefix ? `${prefix}/` : ""}${tier}/`;
 }
 
 // ../cli/src/cli.ts
@@ -8439,6 +8835,19 @@ Agenda (days' events, kept in Tandem; a day's note shows them; feeds' events are
                                 from today on, or only the day given with --date
   event-delete <event>          delete it; a repeating one from today on, or only --date's day
 
+Backups (the installed app's; Settings \u203A Backup sets them up)
+  backup                        their state: last backup, next one, last safety check
+  backups                       the backups in the bucket, newest first
+  backup-now                    make a backup now
+  backup-check                  run the safety check (a real backup, downloaded, restored in a
+                                temporary folder), each step as it goes; exit code 1 on a problem
+  backup-restore <backup>       restore one (its key, from \`backups\`) into a new folder next to
+                                the notes folder; prints the folder
+  backup-extract <file> <folder>
+                                open a downloaded backup file without the app (another
+                                computer): the recovery key from TANDEM_BACKUP_KEY or standard
+                                input; <folder> must not exist
+
 Options
   --url <url>        Tandem's address (TANDEM_URL, default http://localhost:3864)
   --author <name>    who is writing, for history and authorship (TANDEM_AUTHOR, default "agent")
@@ -8493,13 +8902,13 @@ function escapeCell(text4) {
 }
 function describeRows(database, all) {
   const rows = all ? database.rows : viewRows(database);
-  const header = ["id", ...database.columns.map((c) => escapeCell(c.name))];
+  const header2 = ["id", ...database.columns.map((c) => escapeCell(c.name))];
   const cents = new Set(
     database.columns.filter((c) => withCents(c, database.rows)).map((c) => c.id)
   );
   const lines = [
-    `| ${header.join(" | ")} |`,
-    `| ${header.map(() => "---").join(" | ")} |`,
+    `| ${header2.join(" | ")} |`,
+    `| ${header2.map(() => "---").join(" | ")} |`,
     ...rows.map(
       (row) => `| ${[row.id, ...database.columns.map((c) => escapeCell(cellText(row.cells[c.id], c, cents.has(c.id))))].join(" | ")} |`
     )
@@ -8547,17 +8956,17 @@ function describeTree(nodes2) {
   for (const node2 of nodes2)
     children.set(node2.parentId, [...children.get(node2.parentId) ?? [], node2]);
   const lines = [];
-  const walk = (parentId, prefix) => {
+  const walk2 = (parentId, prefix) => {
     const list = (children.get(parentId) ?? []).toSorted((a, b) => a.position - b.position);
     list.forEach((node2, index2) => {
       const last = index2 === list.length - 1;
       lines.push(
         `${prefix}${last ? "\u2514\u2500 " : "\u251C\u2500 "}${node2.kind === "folder" ? `${node2.title}/` : node2.title}  (${node2.id})`
       );
-      walk(node2.id, `${prefix}${last ? "   " : "\u2502  "}`);
+      walk2(node2.id, `${prefix}${last ? "   " : "\u2502  "}`);
     });
   };
-  walk(null, "");
+  walk2(null, "");
   return lines.join("\n") || "(no notes yet)";
 }
 async function run(argv, io, env = process.env) {
@@ -8614,7 +9023,7 @@ ${USAGE}`);
 `
   );
   try {
-    await execute(command2, args, values, client, io, print);
+    await execute(command2, args, values, client, io, print, env);
     return 0;
   } catch (error62) {
     io.stderr(`Error: ${error62 instanceof Error ? error62.message : String(error62)}
@@ -8622,7 +9031,7 @@ ${USAGE}`);
     return 1;
   }
 }
-async function execute(command2, args, values, client, io, print) {
+async function execute(command2, args, values, client, io, print, env) {
   const need = (index2, what) => {
     const value = args[index2];
     if (!value) throw new CliError(`Missing ${what}. See tandem --help.`);
@@ -8638,6 +9047,100 @@ async function execute(command2, args, values, client, io, print) {
     return input2;
   };
   switch (command2) {
+    case "backup": {
+      const status = await call(client.backup.$get());
+      if (!status.available) return print(status.reason ?? "Backups are not available.", status);
+      const lines = [
+        `Backups: ${status.config.enabled ? "on" : "off"}`,
+        `Last backup: ${status.lastBackup ? `${formatDateTime(status.lastBackup.at)}, ${formatSize(status.lastBackup.size)} (${status.lastBackup.key})` : "none"}`,
+        ...status.lastAttempt?.error ? [
+          `Last try failed: ${formatDateTime(status.lastAttempt.at)}: ${status.lastAttempt.error}`
+        ] : [],
+        `Next backup: ${status.nextBackupAt ? formatDateTime(status.nextBackupAt) : "\u2014"}`,
+        `Safety check: ${status.lastCheck ? `${status.lastCheck.result} (${formatDateTime(status.lastCheck.at)})` : "never run"}`,
+        `Encryption key: ${status.keyFingerprint ?? "none"}${status.keyFingerprint && !status.config.keySavedAt ? " (recovery kit not confirmed saved)" : ""}`
+      ];
+      return print(lines.join("\n"), status);
+    }
+    case "backups": {
+      const entries = await call(client.backup.list.$get());
+      const lines = entries.map(
+        (entry2) => `${formatDateTime(entry2.createdAt)}  ${entry2.tier.padEnd(7)}  ${formatSize(entry2.size).padStart(9)}  ${entry2.key}`
+      );
+      return print(lines.join("\n") || "No backups yet.", entries);
+    }
+    case "backup-now": {
+      const entry2 = await call(client.backup.run.$post());
+      return print(`Backed up: ${entry2.key} (${formatSize(entry2.size)}, ${entry2.tier})`, entry2);
+    }
+    case "backup-check": {
+      await call(client.backup.check.$post());
+      const sleep = io.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+      const shown = /* @__PURE__ */ new Set();
+      const marks = { ok: "\u2713", warning: "!", error: "\u2717", skipped: "\u2013" };
+      for (; ; ) {
+        const check2 = await call(client.backup.check.$get());
+        if (!check2) throw new CliError("No check running.");
+        for (const step of check2.steps) {
+          if (shown.has(step.id) || !(step.status in marks)) continue;
+          shown.add(step.id);
+          if (!values.json) {
+            io.stdout(
+              `${marks[step.status]} ${step.title}${step.detail ? `: ${step.detail}` : ""}
+`
+            );
+          }
+        }
+        if (check2.result) {
+          print(`Result: ${check2.result}`, check2);
+          if (check2.result === "error") throw new CliError("The backups are not safe: see above.");
+          return;
+        }
+        await sleep(500);
+      }
+    }
+    case "backup-restore": {
+      const key = need(0, "backup (its key, from `tandem backups`)");
+      const restored = await call(client.backup.restore.$post({ json: { key } }));
+      return print(
+        `Restored ${restored.pages} pages (${restored.files} files, all checked) into ${restored.path}`,
+        restored
+      );
+    }
+    case "backup-extract": {
+      const file2 = need(0, "backup file");
+      const folder = need(1, "folder to extract into");
+      if (existsSync(folder)) throw new CliError(`${folder} exists: give a new folder.`);
+      const typed = env.TANDEM_BACKUP_KEY ?? await io.stdin();
+      if (!typed.trim()) {
+        throw new CliError("No recovery key: set TANDEM_BACKUP_KEY or pass it on standard input.");
+      }
+      let key;
+      try {
+        key = decodeRecoveryKey(typed);
+      } catch (error62) {
+        throw new CliError(error62.message);
+      }
+      const data = Buffer.from(await io.readFile(file2));
+      async function* bytes2() {
+        yield data;
+      }
+      try {
+        const { manifest: manifest2, mismatches } = await extractArchive(decrypt(bytes2(), key), folder);
+        if (mismatches.length) {
+          throw new CliError(
+            `${mismatches.length} files differ from the backup's list, e.g. ${mismatches[0]}`
+          );
+        }
+        return print(
+          `Extracted ${manifest2.pages} pages (${manifest2.files.length} files, all checked) into ${folder}`,
+          { folder, pages: manifest2.pages, files: manifest2.files.length }
+        );
+      } catch (error62) {
+        if (error62 instanceof CliError) throw error62;
+        throw new CliError(error62.message);
+      }
+    }
     case "daily": {
       const node2 = await call(
         client.calendar[":date"].$post({ param: { date: values.date ?? isoDate() } })
@@ -8852,10 +9355,10 @@ ${note.content.replace(/\n$/, "")}`);
   ${snippet || "\u2014"}${extra ? `
   ${extra}` : ""}`;
       });
-      const header = response.correctedQuery ? `Showing results for "${response.correctedQuery}"
+      const header2 = response.correctedQuery ? `Showing results for "${response.correctedQuery}"
 
 ` : "";
-      print(`${header}${lines.join("\n\n") || "No results."}`, response);
+      print(`${header2}${lines.join("\n\n") || "No results."}`, response);
       return;
     }
     case "tree": {
@@ -8893,18 +9396,18 @@ ${note.content.replace(/\n$/, "")}`);
     }
     case "tags": {
       if (!args[0]) {
-        const tags3 = await call(client.tags.$get());
-        return print(tags3.map((t) => `${t.tag} (${t.count})`).join("\n") || "No tags.", tags3);
+        const tags4 = await call(client.tags.$get());
+        return print(tags4.map((t) => `${t.tag} (${t.count})`).join("\n") || "No tags.", tags4);
       }
       const node2 = await resolve5(args[0]);
       if (args.length === 1) {
         const note = await call(client.notes[":id"].$get({ param: { id: node2.id } }));
         return print(note.tags.join(", ") || "No tags.", note.tags);
       }
-      const tags2 = await call(
+      const tags3 = await call(
         client.notes[":id"].tags.$put({ param: { id: node2.id }, json: { tags: args.slice(1) } })
       );
-      return print(`Tags of ${node2.path}: ${tags2.join(", ")}`, tags2);
+      return print(`Tags of ${node2.path}: ${tags3.join(", ")}`, tags3);
     }
     case "icon": {
       const node2 = await resolve5(need(0, "note"));
@@ -8938,9 +9441,9 @@ ${note.content.replace(/\n$/, "")}`);
       const title = need(0, "title");
       const parentId = values.parent ? (await resolve5(values.parent)).id : null;
       const body = await content(1, false);
-      const tags2 = values.tags ? values.tags.split(",").map((t) => t.trim()).filter(Boolean) : void 0;
+      const tags3 = values.tags ? values.tags.split(",").map((t) => t.trim()).filter(Boolean) : void 0;
       const node2 = await call(
-        client.notes.$post({ json: { title, content: body, parentId, tags: tags2 } })
+        client.notes.$post({ json: { title, content: body, parentId, tags: tags3 } })
       );
       return print(`Created ${node2.path} (${node2.id})`, node2);
     }
@@ -9045,12 +9548,12 @@ var processIo = {
   stderr: (text4) => void process.stderr.write(text4),
   stdin: async () => new TextDecoder().decode(await readStdin()),
   stdinBytes: readStdin,
-  readFile: async (path) => new Uint8Array(await readFile(path))
+  readFile: async (path) => new Uint8Array(await readFile2(path))
 };
 
 // ../server/src/server.ts
-import { mkdir as mkdir5, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { mkdir as mkdir7, writeFile as writeFile5 } from "node:fs/promises";
+import { join as join14 } from "node:path";
 
 // ../../node_modules/.pnpm/@hono+node-server@2.1.5_hono@4.13.13/node_modules/@hono/node-server/dist/constants-BLSFu_RU.mjs
 var X_ALREADY_SENT = "x-hono-already-sent";
@@ -9058,7 +9561,7 @@ var X_ALREADY_SENT = "x-hono-already-sent";
 // ../../node_modules/.pnpm/@hono+node-server@2.1.5_hono@4.13.13/node_modules/@hono/node-server/dist/index.mjs
 import { STATUS_CODES, ServerResponse, createServer } from "node:http";
 import { Http2ServerRequest, constants } from "node:http2";
-import { Readable } from "node:stream";
+import { Readable as Readable2 } from "node:stream";
 
 // ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/helper/websocket/index.js
 var defineWebSocketHelper = (handler) => {
@@ -9346,7 +9849,7 @@ var newRequestFromIncoming = (method, url2, headers, incoming, abortController) 
             return;
           }
         }
-        reader ||= Readable.toWeb(incoming).getReader();
+        reader ||= Readable2.toWeb(incoming).getReader();
         const { done, value } = await reader.read();
         if (done) controller.close();
         else controller.enqueue(value);
@@ -9359,7 +9862,7 @@ var newRequestFromIncoming = (method, url2, headers, incoming, abortController) 
     if (buffered !== void 0) init.body = new ReadableStream({ start(controller) {
       enqueueBufferedBody(controller, buffered);
     } });
-    else init.body = Readable.toWeb(incoming);
+    else init.body = Readable2.toWeb(incoming);
   }
   return new Request$1(url2, init);
 };
@@ -9958,8 +10461,8 @@ var writeDefaultHeaders = (outgoing, status, length) => {
   });
 };
 var responseViaCache = async (res, outgoing) => {
-  let [status, body, header] = res[cacheKey];
-  if (!header) {
+  let [status, body, header2] = res[cacheKey];
+  if (!header2) {
     if (body === null) {
       outgoing.writeHead(status);
       outgoing.end();
@@ -9983,16 +10486,16 @@ var responseViaCache = async (res, outgoing) => {
   let hasContentLength = false;
   let plainHeaders = false;
   let canAutoLength = true;
-  if (header instanceof Headers) {
-    hasContentLength = header.has("content-length");
-    header = buildOutgoingHttpHeaders(header, body === null ? void 0 : defaultContentType);
-  } else if (Array.isArray(header)) {
-    const headerObj = new Headers(header);
+  if (header2 instanceof Headers) {
+    hasContentLength = header2.has("content-length");
+    header2 = buildOutgoingHttpHeaders(header2, body === null ? void 0 : defaultContentType);
+  } else if (Array.isArray(header2)) {
+    const headerObj = new Headers(header2);
     hasContentLength = headerObj.has("content-length");
-    header = buildOutgoingHttpHeaders(headerObj, body === null ? void 0 : defaultContentType);
+    header2 = buildOutgoingHttpHeaders(headerObj, body === null ? void 0 : defaultContentType);
   } else {
     plainHeaders = true;
-    for (const key in header) {
+    for (const key in header2) {
       if (key.length === 14 && key.toLowerCase() === "content-length") {
         hasContentLength = true;
         break;
@@ -10006,11 +10509,11 @@ var responseViaCache = async (res, outgoing) => {
     else if (body instanceof Uint8Array) length = body.byteLength;
     else if (body instanceof Blob) length = body.size;
     if (length !== void 0 && (!plainHeaders || !canAutoLength || !trySetContentLength(outgoing, status, length))) {
-      if (plainHeaders) header = { ...header };
-      header["Content-Length"] = length;
+      if (plainHeaders) header2 = { ...header2 };
+      header2["Content-Length"] = length;
     }
   }
-  outgoing.writeHead(status, header);
+  outgoing.writeHead(status, header2);
   if (body == null) outgoing.end();
   else if (typeof body === "string" || body instanceof Uint8Array) outgoing.end(body);
   else if (body instanceof Blob) outgoing.end(new Uint8Array(await body.arrayBuffer()));
@@ -10386,12 +10889,12 @@ var serve = (options, listeningListener) => {
 };
 
 // ../server/src/app.ts
-import { existsSync as existsSync4 } from "node:fs";
-import { readFile as readFile2 } from "node:fs/promises";
-import { join as join4 } from "node:path";
+import { existsSync as existsSync5 } from "node:fs";
+import { readFile as readFile3 } from "node:fs/promises";
+import { join as join5 } from "node:path";
 
 // ../../node_modules/.pnpm/@hono+node-server@2.1.5_hono@4.13.13/node_modules/@hono/node-server/dist/utils/stream.mjs
-import { Readable as Readable2 } from "node:stream";
+import { Readable as Readable3 } from "node:stream";
 import { versions } from "node:process";
 var pr54206Applied = () => {
   const [major, minor] = versions.node.split(".").map((component) => parseInt(component));
@@ -10399,7 +10902,7 @@ var pr54206Applied = () => {
 };
 var useReadableToWeb = pr54206Applied();
 var createStreamBody = (stream2, useNativeReadableToWeb = useReadableToWeb) => {
-  if (useNativeReadableToWeb) return Readable2.toWeb(stream2);
+  if (useNativeReadableToWeb) return Readable3.toWeb(stream2);
   let controller;
   let settled = false;
   const cleanup = () => {
@@ -10518,8 +11021,8 @@ var baseMimes = {
 };
 
 // ../../node_modules/.pnpm/@hono+node-server@2.1.5_hono@4.13.13/node_modules/@hono/node-server/dist/serve-static.mjs
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { createReadStream, existsSync as existsSync2, statSync } from "node:fs";
+import { join as join2 } from "node:path";
 var COMPRESSIBLE_CONTENT_TYPE_REGEX = /^\s*(?:text\/[^;\s]+|application\/(?:javascript|json|xml|xml-dtd|ecmascript|dart|postscript|rtf|tar|toml|vnd\.dart|vnd\.ms-fontobject|vnd\.ms-opentype|wasm|x-httpd-php|x-javascript|x-ns-proxy-autoconfig|x-sh|x-tar|x-virtualbox-hdd|x-virtualbox-ova|x-virtualbox-ovf|x-virtualbox-vbox|x-virtualbox-vdi|x-virtualbox-vhd|x-virtualbox-vmdk|x-www-form-urlencoded)|font\/(?:otf|ttf)|image\/(?:bmp|vnd\.adobe\.photoshop|vnd\.microsoft\.icon|vnd\.ms-dds|x-icon|x-ms-bmp)|message\/rfc822|model\/gltf-binary|x-shader\/x-fragment|x-shader\/x-vertex|[^;\s]+?\+(?:json|text|xml|yaml))(?:[;\s]|$)/i;
 var ENCODINGS = {
   br: ".br",
@@ -10587,7 +11090,7 @@ var tryDecodeURI2 = (str) => tryDecode2(str, decodeURI);
 var serveStatic = (options = { root: "" }) => {
   const root = options.root || "";
   const optionPath = options.path;
-  if (root !== "" && !existsSync(root)) console.error(`serveStatic: root path '${root}' is not found, are you sure it's correct?`);
+  if (root !== "" && !existsSync2(root)) console.error(`serveStatic: root path '${root}' is not found, are you sure it's correct?`);
   return async (c, next) => {
     if (c.finalized) return next();
     if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
@@ -10601,11 +11104,11 @@ var serveStatic = (options = { root: "" }) => {
       await options.onNotFound?.(c.req.path, c);
       return next();
     }
-    let path = join(root, !optionPath && options.rewriteRequestPath ? options.rewriteRequestPath(filename, c) : filename);
+    let path = join2(root, !optionPath && options.rewriteRequestPath ? options.rewriteRequestPath(filename, c) : filename);
     let stats = getStats(path);
     if (stats && stats.isDirectory()) {
       const indexFile = options.index ?? "index.html";
-      path = join(path, indexFile);
+      path = join2(path, indexFile);
       stats = getStats(path);
     }
     if (!stats) {
@@ -12374,7 +12877,7 @@ function initializeGenerator(generator) {
   return generator;
 }
 var etag = (options) => {
-  const retainedHeaders = new Set((options?.retainedHeaders ?? RETAINED_304_HEADERS).map((header) => header.toLowerCase()));
+  const retainedHeaders = new Set((options?.retainedHeaders ?? RETAINED_304_HEADERS).map((header2) => header2.toLowerCase()));
   const weak = options?.weak ?? false;
   const generator = initializeGenerator(options?.generateDigest);
   return async function etag2(c, next) {
@@ -12401,109 +12904,10 @@ var etag = (options) => {
 };
 
 // ../server/src/api/index.ts
-import { createReadStream as createReadStream2, existsSync as existsSync3 } from "node:fs";
+import { createReadStream as createReadStream2, existsSync as existsSync4 } from "node:fs";
 import { stat as stat2 } from "node:fs/promises";
-import { join as join3, normalize } from "node:path";
-import { Readable as Readable3 } from "node:stream";
-
-// ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/helper/cookie/index.js
-var getCookie = (c, key, prefix) => {
-  const cookie = c.req.raw.headers.get("Cookie");
-  if (typeof key === "string") {
-    if (!cookie) return;
-    let finalKey = key;
-    if (prefix === "secure") finalKey = "__Secure-" + key;
-    else if (prefix === "host") finalKey = "__Host-" + key;
-    return parse(cookie, finalKey)[finalKey];
-  }
-  if (!cookie) return {};
-  return parse(cookie);
-};
-
-// ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/validator/validator.js
-var jsonRegex = /^application\/([a-z-\.]+\+)?json(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i;
-var multipartRegex = /^multipart\/form-data(;\s?boundary=[a-zA-Z0-9'"()+_,\-./:=?]+)?$/i;
-var urlencodedRegex = /^application\/x-www-form-urlencoded(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i;
-var validator = (target, validationFunc) => {
-  return async (c, next) => {
-    let value = {};
-    const contentType2 = c.req.header("Content-Type");
-    switch (target) {
-      case "json":
-        if (!contentType2 || !jsonRegex.test(contentType2)) break;
-        try {
-          value = await c.req.json();
-        } catch {
-          throw new HTTPException(400, { message: "Malformed JSON in request body" });
-        }
-        break;
-      case "form": {
-        if (!contentType2 || !(multipartRegex.test(contentType2) || urlencodedRegex.test(contentType2))) break;
-        let formData;
-        if (c.req.bodyCache.formData) formData = await c.req.bodyCache.formData;
-        else try {
-          const arrayBuffer = await c.req.arrayBuffer();
-          formData = await bufferToFormData(arrayBuffer, contentType2);
-          c.req.bodyCache.formData = formData;
-        } catch (e) {
-          let message = "Malformed FormData request.";
-          message += e instanceof Error ? ` ${e.message}` : ` ${String(e)}`;
-          throw new HTTPException(400, { message });
-        }
-        const form = /* @__PURE__ */ Object.create(null);
-        formData.forEach((value2, key) => {
-          if (key.endsWith("[]")) (form[key] ??= []).push(value2);
-          else if (Array.isArray(form[key])) form[key].push(value2);
-          else if (Object.hasOwn(form, key)) form[key] = [form[key], value2];
-          else form[key] = value2;
-        });
-        value = form;
-        break;
-      }
-      case "query":
-        value = Object.fromEntries(Object.entries(c.req.queries()).map(([k, v]) => {
-          return v.length === 1 ? [k, v[0]] : [k, v];
-        }));
-        break;
-      case "param":
-        value = c.req.param();
-        break;
-      case "header":
-        value = c.req.header();
-        break;
-      case "cookie":
-        value = getCookie(c);
-    }
-    const res = await validationFunc(value, c);
-    if (res instanceof Response) return res;
-    c.req.addValidatedData(target, res);
-    return await next();
-  };
-};
-
-// ../../node_modules/.pnpm/@hono+zod-validator@0.9.1_hono@4.13.13_zod@4.6.7/node_modules/@hono/zod-validator/dist/index.mjs
-function zValidatorFunction(target, schema, hook, options) {
-  const caseInsensitiveKeymap = target === "header" && ("_def" in schema || "_zod" in schema) ? Object.fromEntries(Object.keys("in" in schema ? schema.in.shape : schema.shape).map((key) => [key.toLowerCase(), key])) : void 0;
-  return validator(target, async (value, c) => {
-    let validatorValue = value;
-    if (caseInsensitiveKeymap) validatorValue = Object.fromEntries(Object.entries(value).map(([key, value2]) => [caseInsensitiveKeymap[key] || key, value2]));
-    const result = options && options.validationFunction ? await options.validationFunction(schema, validatorValue) : await schema.safeParseAsync(validatorValue);
-    if (hook) {
-      const hookResult = await hook({
-        data: validatorValue,
-        ...result,
-        target
-      }, c);
-      if (hookResult) {
-        if (hookResult instanceof Response) return hookResult;
-        if ("response" in hookResult) return hookResult.response;
-      }
-    }
-    if (!result.success) return c.json(result, 400);
-    return result.data;
-  });
-}
-var zValidator = zValidatorFunction;
+import { join as join4, normalize } from "node:path";
+import { Readable as Readable4 } from "node:stream";
 
 // ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/utils/stream.js
 var StreamingApi = class {
@@ -13937,40 +14341,40 @@ function cleanEnum(obj) {
 }
 function base64ToUint8Array(base643) {
   const binaryString = atob(base643);
-  const bytes = new Uint8Array(binaryString.length);
+  const bytes2 = new Uint8Array(binaryString.length);
   for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
+    bytes2[i] = binaryString.charCodeAt(i);
   }
-  return bytes;
+  return bytes2;
 }
-function uint8ArrayToBase64(bytes) {
+function uint8ArrayToBase64(bytes2) {
   let binaryString = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binaryString += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes2.length; i++) {
+    binaryString += String.fromCharCode(bytes2[i]);
   }
   return btoa(binaryString);
 }
 function base64urlToUint8Array(base64url3) {
   const base643 = base64url3.replace(/-/g, "+").replace(/_/g, "/");
-  const padding = "=".repeat((4 - base643.length % 4) % 4);
-  return base64ToUint8Array(base643 + padding);
+  const padding2 = "=".repeat((4 - base643.length % 4) % 4);
+  return base64ToUint8Array(base643 + padding2);
 }
-function uint8ArrayToBase64url(bytes) {
-  return uint8ArrayToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+function uint8ArrayToBase64url(bytes2) {
+  return uint8ArrayToBase64(bytes2).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
 function hexToUint8Array(hex3) {
   const cleanHex = hex3.replace(/^0x/, "");
   if (cleanHex.length % 2 !== 0) {
     throw new Error("Invalid hex string length");
   }
-  const bytes = new Uint8Array(cleanHex.length / 2);
+  const bytes2 = new Uint8Array(cleanHex.length / 2);
   for (let i = 0; i < cleanHex.length; i += 2) {
-    bytes[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
+    bytes2[i / 2] = Number.parseInt(cleanHex.slice(i, i + 2), 16);
   }
-  return bytes;
+  return bytes2;
 }
-function uint8ArrayToHex(bytes) {
-  return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+function uint8ArrayToHex(bytes2) {
+  return Array.from(bytes2).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 var Class = class {
   constructor(..._args) {
@@ -14714,8 +15118,8 @@ var _undefined = /^undefined$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 var hex = /^[0-9a-fA-F]*$/;
-function fixedBase64(bodyLength, padding) {
-  return new RegExp(`^[A-Za-z0-9+/]{${bodyLength}}${padding}$`);
+function fixedBase64(bodyLength, padding2) {
+  return new RegExp(`^[A-Za-z0-9+/]{${bodyLength}}${padding2}$`);
 }
 function fixedBase64url(length) {
   return new RegExp(`^[A-Za-z0-9_-]{${length}}$`);
@@ -15789,10 +16193,10 @@ function isValidJWT(token, algorithm = null) {
     const tokensParts = token.split(".");
     if (tokensParts.length !== 3)
       return false;
-    const [header] = tokensParts;
-    if (!header)
+    const [header2] = tokensParts;
+    if (!header2)
       return false;
-    const parsedHeader = JSON.parse(atob(header));
+    const parsedHeader = JSON.parse(atob(header2));
     if ("typ" in parsedHeader && parsedHeader?.typ !== "JWT")
       return false;
     if (!parsedHeader.alg)
@@ -16674,7 +17078,7 @@ function handleIntersectionResults(result, left, right) {
   const unrecKeys = /* @__PURE__ */ new Map();
   let unrecIssue;
   const keyIssues = /* @__PURE__ */ new Map();
-  const collect = (iss, side) => {
+  const collect2 = (iss, side) => {
     let keys;
     if (iss.code === "unrecognized_keys" && !iss.path?.length) {
       unrecIssue ?? (unrecIssue = iss);
@@ -16695,11 +17099,11 @@ function handleIntersectionResults(result, left, right) {
     return true;
   };
   for (const iss of left.issues) {
-    if (!collect(iss, "l"))
+    if (!collect2(iss, "l"))
       result.issues.push(iss);
   }
   for (const iss of right.issues) {
-    if (!collect(iss, "r"))
+    if (!collect2(iss, "r"))
       result.issues.push(iss);
   }
   const bothKeys = [...unrecKeys].filter(([, f]) => f.l && f.r).map(([k]) => k);
@@ -17877,9 +18281,9 @@ var memo = {
     if (!bucket)
       return empty;
     handoff = void 0;
-    const entry = { value: empty, issues: null };
-    bucket.set(payload.value, entry);
-    open.push(entry);
+    const entry2 = { value: empty, issues: null };
+    bucket.set(payload.value, entry2);
+    open.push(entry2);
     return empty;
   },
   guard(inst) {
@@ -17953,16 +18357,16 @@ var memo = {
         const depth = open.length;
         const result = base(payload, ctx);
         handoff = void 0;
-        const entry = open.length > depth ? open.pop() : void 0;
+        const entry2 = open.length > depth ? open.pop() : void 0;
         if (result instanceof Promise) {
           return result.then((r) => {
-            if (entry)
-              entry.issues = r.issues.length ? cloneIssues(r.issues) : NO_ISSUES;
+            if (entry2)
+              entry2.issues = r.issues.length ? cloneIssues(r.issues) : NO_ISSUES;
             return r;
           });
         }
-        if (entry)
-          entry.issues = result.issues.length ? cloneIssues(result.issues) : NO_ISSUES;
+        if (entry2)
+          entry2.issues = result.issues.length ? cloneIssues(result.issues) : NO_ISSUES;
         return result;
       };
       inst._zod.parse = wrapped;
@@ -28376,42 +28780,42 @@ function extractDefs(ctx, schema) {
   if (ctx.external && ctx.sharedDefsExtractedFor === ctx.external)
     return;
   const idToSchema = /* @__PURE__ */ new Map();
-  for (const entry of ctx.seen.entries()) {
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
+  for (const entry2 of ctx.seen.entries()) {
+    const id = ctx.metadataRegistry.get(entry2[0])?.id;
     if (id) {
       const existing = idToSchema.get(id);
-      if (existing && existing !== entry[0]) {
+      if (existing && existing !== entry2[0]) {
         throw new Error(`Duplicate schema id "${id}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
       }
-      idToSchema.set(id, entry[0]);
+      idToSchema.set(id, entry2[0]);
     }
   }
-  const makeURI = (entry) => {
+  const makeURI = (entry2) => {
     const defsSegment = ctx.target === "draft-2020-12" ? "$defs" : "definitions";
     if (ctx.external) {
-      const externalId = ctx.external.registry.get(entry[0])?.id;
+      const externalId = ctx.external.registry.get(entry2[0])?.id;
       const uriGenerator = ctx.external.uri ?? ((id2) => id2);
       if (externalId) {
         return { ref: uriGenerator(externalId) };
       }
-      const id = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
-      entry[1].defId = id;
+      const id = entry2[1].defId ?? entry2[1].schema.id ?? `schema${ctx.counter++}`;
+      entry2[1].defId = id;
       return { defId: id, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id)}` };
     }
     const uriPrefix = `#`;
     const defUriPrefix = `${uriPrefix}/${defsSegment}/`;
-    if (entry[1] === root && !entry[1].schema.id) {
+    if (entry2[1] === root && !entry2[1].schema.id) {
       return { ref: uriPrefix };
     }
-    const defId = entry[1].schema.id ?? `__schema${ctx.counter++}`;
+    const defId = entry2[1].schema.id ?? `__schema${ctx.counter++}`;
     return { defId, ref: defUriPrefix + encodeJSONPointerSegment(defId) };
   };
-  const extractToDef = (entry) => {
-    if (entry[1].schema.$ref) {
+  const extractToDef = (entry2) => {
+    if (entry2[1].schema.$ref) {
       return;
     }
-    const seen = entry[1];
-    const { ref, defId } = makeURI(entry);
+    const seen = entry2[1];
+    const { ref, defId } = makeURI(entry2);
     seen.def = { ...seen.schema };
     if (defId)
       seen.defId = defId;
@@ -28422,8 +28826,8 @@ function extractDefs(ctx, schema) {
     schema2.$ref = ref;
   };
   if (ctx.cycles === "throw") {
-    for (const entry of ctx.seen.entries()) {
-      const seen = entry[1];
+    for (const entry2 of ctx.seen.entries()) {
+      const seen = entry2[1];
       if (seen.cycle) {
         throw new Error(`Cycle detected: #/${seen.cycle?.join("/")}/<root>
 
@@ -28431,31 +28835,31 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }
     }
   }
-  for (const entry of ctx.seen.entries()) {
-    const seen = entry[1];
-    if (schema === entry[0]) {
-      extractToDef(entry);
+  for (const entry2 of ctx.seen.entries()) {
+    const seen = entry2[1];
+    if (schema === entry2[0]) {
+      extractToDef(entry2);
       continue;
     }
     if (ctx.external) {
-      const ext = ctx.external.registry.get(entry[0])?.id;
-      if (schema !== entry[0] && ext) {
-        extractToDef(entry);
+      const ext = ctx.external.registry.get(entry2[0])?.id;
+      if (schema !== entry2[0] && ext) {
+        extractToDef(entry2);
         continue;
       }
     }
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
+    const id = ctx.metadataRegistry.get(entry2[0])?.id;
     if (id) {
-      extractToDef(entry);
+      extractToDef(entry2);
       continue;
     }
     if (seen.cycle) {
-      extractToDef(entry);
+      extractToDef(entry2);
       continue;
     }
     if (seen.count > 1) {
       if (ctx.reused === "ref") {
-        extractToDef(entry);
+        extractToDef(entry2);
       }
     }
   }
@@ -28637,12 +29041,12 @@ function finalize(ctx, schema) {
     });
   };
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
-    for (const entry of [...ctx.seen.entries()].reverse()) {
-      flattenRef(entry[0]);
+    for (const entry2 of [...ctx.seen.entries()].reverse()) {
+      flattenRef(entry2[0]);
     }
     if (ctx.target !== "openapi-3.0") {
-      for (const entry of ctx.seen.entries()) {
-        compactTypeUnion(entry[1].def ?? entry[1].schema);
+      for (const entry2 of ctx.seen.entries()) {
+        compactTypeUnion(entry2[1].def ?? entry2[1].schema);
       }
     }
     for (const rewrite of ctx.deferred)
@@ -28689,8 +29093,8 @@ function finalize(ctx, schema) {
     delete result.id;
   const defs = ctx.external?.defs ?? {};
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
-    for (const entry of ctx.seen.entries()) {
-      const seen = entry[1];
+    for (const entry2 of ctx.seen.entries()) {
+      const seen = entry2[1];
       if (seen.def && seen.defId) {
         if (seen.def.id === seen.defId)
           delete seen.def.id;
@@ -29302,9 +29706,9 @@ function stringifyKeyNames(bySchema, json4, visited) {
 var pendingRecords = /* @__PURE__ */ new WeakMap();
 function rewriteKeyNames(ctx) {
   const bySchema = /* @__PURE__ */ new Map();
-  for (const entry of ctx.seen.values()) {
-    if (entry.def && !bySchema.has(entry.schema))
-      bySchema.set(entry.schema, entry);
+  for (const entry2 of ctx.seen.values()) {
+    if (entry2.def && !bySchema.has(entry2.schema))
+      bySchema.set(entry2.schema, entry2);
   }
   const rewrites = /* @__PURE__ */ new Map();
   for (const record2 of pendingRecords.get(ctx) ?? []) {
@@ -29318,8 +29722,8 @@ function rewriteKeyNames(ctx) {
   }
   if (!rewrites.size)
     return;
-  for (const entry of ctx.seen.values()) {
-    for (const carrier of [entry.schema, entry.def]) {
+  for (const entry2 of ctx.seen.values()) {
+    for (const carrier of [entry2.schema, entry2.def]) {
       const rewritten = carrier && rewrites.get(carrier.propertyNames);
       if (rewritten)
         carrier.propertyNames = rewritten;
@@ -29513,8 +29917,8 @@ function toJSONSchema(input2, params) {
     const registry2 = input2;
     const ctx2 = initializeContext({ ...params, processors: allProcessors });
     const defs = {};
-    for (const entry of registry2._idmap.entries()) {
-      const [_, schema] = entry;
+    for (const entry2 of registry2._idmap.entries()) {
+      const [_, schema] = entry2;
       processSchema(schema, ctx2);
     }
     const schemas = {};
@@ -29524,8 +29928,8 @@ function toJSONSchema(input2, params) {
       defs
     };
     ctx2.external = external;
-    for (const entry of registry2._idmap.entries()) {
-      const [key, schema] = entry;
+    for (const entry2 of registry2._idmap.entries()) {
+      const [key, schema] = entry2;
       extractDefs(ctx2, schema);
       assignProp(schemas, key, finalize(ctx2, schema));
     }
@@ -32372,10 +32776,10 @@ function date4(params) {
 }
 
 // ../server/src/folders.ts
-import { existsSync as existsSync2, readdirSync } from "node:fs";
-import { access, constants as constants2, mkdir, readdir, stat } from "node:fs/promises";
+import { existsSync as existsSync3, readdirSync } from "node:fs";
+import { access, constants as constants2, mkdir as mkdir2, readdir as readdir2, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename as basename2, dirname, isAbsolute, join as join2, resolve } from "node:path";
+import { basename as basename2, dirname as dirname2, isAbsolute, join as join3, resolve } from "node:path";
 
 // ../server/src/vault/errors.ts
 var NotFoundError = class extends Error {
@@ -32423,8 +32827,8 @@ async function folderProblem(path, forbidden = []) {
   );
   return writable ? null : "Tandem can't write in this folder.";
 }
-var mobileDocuments = () => join2(homedir(), "Library", "Mobile Documents");
-var iCloudDrive = () => join2(mobileDocuments(), "com~apple~CloudDocs");
+var mobileDocuments = () => join3(homedir(), "Library", "Mobile Documents");
+var iCloudDrive = () => join3(mobileDocuments(), "com~apple~CloudDocs");
 var APPLE_DOCUMENT_APPS = {
   "com~apple~Pages": "Pages",
   "com~apple~Numbers": "Numbers",
@@ -32436,16 +32840,16 @@ var APPLE_DOCUMENT_APPS = {
   "com~apple~Automator": "Automator"
 };
 async function iCloudAppFolders() {
-  const containers = await readdir(mobileDocuments(), { withFileTypes: true }).catch(() => []);
+  const containers = await readdir2(mobileDocuments(), { withFileTypes: true }).catch(() => []);
   const found = [];
   for (const container of containers) {
     if (!container.isDirectory()) continue;
     const id = container.name;
     const name = APPLE_DOCUMENT_APPS[id] ?? (id.startsWith("iCloud~") && !/~(encryptedBackups|debug|staging|shared)$/i.test(id) ? id.split("~").at(-1) : void 0);
     if (!name) continue;
-    const documents = join2(mobileDocuments(), id, "Documents");
-    const entries = await readdir(documents).catch(() => []);
-    if (entries.some((entry) => !entry.startsWith("."))) {
+    const documents = join3(mobileDocuments(), id, "Documents");
+    const entries = await readdir2(documents).catch(() => []);
+    if (entries.some((entry2) => !entry2.startsWith("."))) {
       found.push({ name, path: documents, app: true });
     }
   }
@@ -32455,44 +32859,44 @@ function places() {
   const home = homedir();
   const list = [
     { label: "Home", path: home },
-    { label: "Documents", path: join2(home, "Documents") },
+    { label: "Documents", path: join3(home, "Documents") },
     { label: "iCloud Drive", path: iCloudDrive() }
   ];
-  const cloud = join2(home, "Library", "CloudStorage");
-  if (existsSync2(cloud)) {
+  const cloud = join3(home, "Library", "CloudStorage");
+  if (existsSync3(cloud)) {
     try {
-      for (const entry of readdirSync(cloud, { withFileTypes: true })) {
-        if (entry.isDirectory() && !entry.name.startsWith(".")) {
-          list.push({ label: entry.name.replace(/-/g, " "), path: join2(cloud, entry.name) });
+      for (const entry2 of readdirSync(cloud, { withFileTypes: true })) {
+        if (entry2.isDirectory() && !entry2.name.startsWith(".")) {
+          list.push({ label: entry2.name.replace(/-/g, " "), path: join3(cloud, entry2.name) });
         }
       }
     } catch {
     }
   }
-  return list.filter((place) => existsSync2(place.path));
+  return list.filter((place) => existsSync3(place.path));
 }
 async function listFolder(path, forbidden = [], options = {}) {
   const folder = resolve(path || homedir());
-  const entries = await readdir(folder, { withFileTypes: true }).catch(
+  const entries = await readdir2(folder, { withFileTypes: true }).catch(
     (error62) => {
       throw new ValidationError(
         error62.code === "ENOENT" ? "This folder doesn't exist." : "Tandem can't read this folder (check macOS's Privacy & Security settings)."
       );
     }
   );
-  const folders = entries.filter((entry) => entry.isDirectory() && entry.name !== ".tandem").filter(
-    (entry) => options.hidden || !(entry.name.startsWith(".") || folder === homedir() && entry.name === "Library")
-  ).map((entry) => ({ name: entry.name, path: join2(folder, entry.name) })).toSorted((a, b) => a.name.localeCompare(b.name));
+  const folders = entries.filter((entry2) => entry2.isDirectory() && entry2.name !== ".tandem").filter(
+    (entry2) => options.hidden || !(entry2.name.startsWith(".") || folder === homedir() && entry2.name === "Library")
+  ).map((entry2) => ({ name: entry2.name, path: join3(folder, entry2.name) })).toSorted((a, b) => a.name.localeCompare(b.name));
   if (folder === iCloudDrive()) {
     const apps = (await iCloudAppFolders()).toSorted((a, b) => a.name.localeCompare(b.name));
     folders.push(...apps);
   }
   return {
     path: folder,
-    parent: folder === "/" ? null : dirname(folder),
+    parent: folder === "/" ? null : dirname2(folder),
     folders,
-    tandem: entries.some((entry) => entry.isDirectory() && entry.name === ".tandem"),
-    markdownFiles: entries.filter((entry) => entry.isFile() && entry.name.endsWith(".md")).length,
+    tandem: entries.some((entry2) => entry2.isDirectory() && entry2.name === ".tandem"),
+    markdownFiles: entries.filter((entry2) => entry2.isFile() && entry2.name.endsWith(".md")).length,
     problem: await folderProblem(folder, forbidden),
     places: places()
   };
@@ -32502,10 +32906,180 @@ async function createFolder(parent, name) {
   if (!clean2 || clean2 !== basename2(clean2) || clean2.startsWith(".")) {
     throw new ValidationError("Invalid folder name.");
   }
-  const path = join2(resolve(parent), clean2);
-  if (existsSync2(path)) throw new ValidationError("A folder with this name already exists.");
-  await mkdir(path);
+  const path = join3(resolve(parent), clean2);
+  if (existsSync3(path)) throw new ValidationError("A folder with this name already exists.");
+  await mkdir2(path);
   return path;
+}
+
+// ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/helper/cookie/index.js
+var getCookie = (c, key, prefix) => {
+  const cookie = c.req.raw.headers.get("Cookie");
+  if (typeof key === "string") {
+    if (!cookie) return;
+    let finalKey = key;
+    if (prefix === "secure") finalKey = "__Secure-" + key;
+    else if (prefix === "host") finalKey = "__Host-" + key;
+    return parse(cookie, finalKey)[finalKey];
+  }
+  if (!cookie) return {};
+  return parse(cookie);
+};
+
+// ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/validator/validator.js
+var jsonRegex = /^application\/([a-z-\.]+\+)?json(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i;
+var multipartRegex = /^multipart\/form-data(;\s?boundary=[a-zA-Z0-9'"()+_,\-./:=?]+)?$/i;
+var urlencodedRegex = /^application\/x-www-form-urlencoded(;\s*[a-zA-Z0-9\-]+\=([^;]+))*$/i;
+var validator = (target, validationFunc) => {
+  return async (c, next) => {
+    let value = {};
+    const contentType2 = c.req.header("Content-Type");
+    switch (target) {
+      case "json":
+        if (!contentType2 || !jsonRegex.test(contentType2)) break;
+        try {
+          value = await c.req.json();
+        } catch {
+          throw new HTTPException(400, { message: "Malformed JSON in request body" });
+        }
+        break;
+      case "form": {
+        if (!contentType2 || !(multipartRegex.test(contentType2) || urlencodedRegex.test(contentType2))) break;
+        let formData;
+        if (c.req.bodyCache.formData) formData = await c.req.bodyCache.formData;
+        else try {
+          const arrayBuffer = await c.req.arrayBuffer();
+          formData = await bufferToFormData(arrayBuffer, contentType2);
+          c.req.bodyCache.formData = formData;
+        } catch (e) {
+          let message = "Malformed FormData request.";
+          message += e instanceof Error ? ` ${e.message}` : ` ${String(e)}`;
+          throw new HTTPException(400, { message });
+        }
+        const form = /* @__PURE__ */ Object.create(null);
+        formData.forEach((value2, key) => {
+          if (key.endsWith("[]")) (form[key] ??= []).push(value2);
+          else if (Array.isArray(form[key])) form[key].push(value2);
+          else if (Object.hasOwn(form, key)) form[key] = [form[key], value2];
+          else form[key] = value2;
+        });
+        value = form;
+        break;
+      }
+      case "query":
+        value = Object.fromEntries(Object.entries(c.req.queries()).map(([k, v]) => {
+          return v.length === 1 ? [k, v[0]] : [k, v];
+        }));
+        break;
+      case "param":
+        value = c.req.param();
+        break;
+      case "header":
+        value = c.req.header();
+        break;
+      case "cookie":
+        value = getCookie(c);
+    }
+    const res = await validationFunc(value, c);
+    if (res instanceof Response) return res;
+    c.req.addValidatedData(target, res);
+    return await next();
+  };
+};
+
+// ../../node_modules/.pnpm/@hono+zod-validator@0.9.1_hono@4.13.13_zod@4.6.7/node_modules/@hono/zod-validator/dist/index.mjs
+function zValidatorFunction(target, schema, hook, options) {
+  const caseInsensitiveKeymap = target === "header" && ("_def" in schema || "_zod" in schema) ? Object.fromEntries(Object.keys("in" in schema ? schema.in.shape : schema.shape).map((key) => [key.toLowerCase(), key])) : void 0;
+  return validator(target, async (value, c) => {
+    let validatorValue = value;
+    if (caseInsensitiveKeymap) validatorValue = Object.fromEntries(Object.entries(value).map(([key, value2]) => [caseInsensitiveKeymap[key] || key, value2]));
+    const result = options && options.validationFunction ? await options.validationFunction(schema, validatorValue) : await schema.safeParseAsync(validatorValue);
+    if (hook) {
+      const hookResult = await hook({
+        data: validatorValue,
+        ...result,
+        target
+      }, c);
+      if (hookResult) {
+        if (hookResult instanceof Response) return hookResult;
+        if ("response" in hookResult) return hookResult.response;
+      }
+    }
+    if (!result.success) return c.json(result, 400);
+    return result.data;
+  });
+}
+var zValidator = zValidatorFunction;
+
+// ../server/src/api/validator.ts
+function zValidator2(target, schema) {
+  return zValidator(target, schema, (result) => {
+    if (!result.success) {
+      const issue2 = result.error.issues[0];
+      throw new ValidationError(
+        issue2 ? `${issue2.path.join(".") || target}: ${issue2.message}` : "Invalid request"
+      );
+    }
+  });
+}
+
+// ../server/src/backup/routes.ts
+var UNAVAILABLE_REASON = "Backups are part of the installed app (Docs \u203A Install): it keeps their secrets in the macOS Keychain.";
+var storage = external_exports.object({
+  endpoint: external_exports.string().min(1),
+  region: external_exports.string(),
+  bucket: external_exports.string().min(1),
+  prefix: external_exports.string()
+});
+function createBackupRoutes(service) {
+  const need = () => {
+    if (!service) throw new ValidationError(UNAVAILABLE_REASON);
+    return service;
+  };
+  return new Hono3().get("/", async (c) => {
+    if (service) return c.json(await service.status());
+    const status = {
+      available: false,
+      reason: UNAVAILABLE_REASON,
+      config: { enabled: false, storage: null, folderSynced: null, keySavedAt: null },
+      accessKeyHint: null,
+      keyFingerprint: null,
+      detectedSync: null,
+      lastBackup: null,
+      lastAttempt: null,
+      nextBackupAt: null,
+      lastCheck: null,
+      busy: false
+    };
+    return c.json(status);
+  }).patch(
+    "/",
+    zValidator2(
+      "json",
+      external_exports.object({
+        enabled: external_exports.boolean().optional(),
+        storage: storage.nullable().optional(),
+        folderSynced: external_exports.boolean().nullable().optional(),
+        keySaved: external_exports.boolean().optional()
+      })
+    ),
+    async (c) => c.json(await need().updateConfig(c.req.valid("json")))
+  ).put(
+    "/credentials",
+    zValidator2("json", external_exports.object({ accessKeyId: external_exports.string(), secretAccessKey: external_exports.string() })),
+    async (c) => c.json(await need().setCredentials(c.req.valid("json")))
+  ).post(
+    "/key",
+    zValidator2(
+      "json",
+      external_exports.object({ recoveryKey: external_exports.string().optional(), replace: external_exports.boolean().optional() })
+    ),
+    async (c) => c.json(await need().setKey(c.req.valid("json")))
+  ).post("/recovery-kit", async (c) => c.json(await need().recoveryKit())).get("/list", async (c) => c.json(await need().list())).post("/run", async (c) => c.json(await need().backupNow())).post("/check", async (c) => c.json(await need().startCheck())).get("/check", async (c) => c.json(await need().currentCheck())).post(
+    "/restore",
+    zValidator2("json", external_exports.object({ key: external_exports.string().min(1) })),
+    async (c) => c.json(await need().restore(c.req.valid("json").key))
+  );
 }
 
 // ../server/src/vault/web-pages.ts
@@ -32635,16 +33209,6 @@ function decodeEntities(text4) {
 
 // ../server/src/api/index.ts
 var AUTHOR_HEADER = "x-tandem-author";
-function zValidator2(target, schema) {
-  return zValidator(target, schema, (result) => {
-    if (!result.success) {
-      const issue2 = result.error.issues[0];
-      throw new ValidationError(
-        issue2 ? `${issue2.path.join(".") || target}: ${issue2.message}` : "Invalid request"
-      );
-    }
-  });
-}
 function authorOf(c) {
   return normalizeAuthor(c.req.header(AUTHOR_HEADER), DEFAULT_AGENT);
 }
@@ -32803,7 +33367,7 @@ function createApi(vault, options = {}) {
     change: () => Promise.reject(new ValidationError(DEFAULT_READ_ONLY_REASON))
   };
   const forbidden = options.forbiddenFolders ?? [];
-  const extensionFolder = () => options.extensionDir && existsSync3(join3(options.extensionDir, "manifest.json")) ? options.extensionDir : null;
+  const extensionFolder = () => options.extensionDir && existsSync4(join4(options.extensionDir, "manifest.json")) ? options.extensionDir : null;
   const api = new Hono3().onError((error62, c) => {
     if (error62 instanceof NotFoundError) return c.json({ error: error62.message }, 404);
     if (error62 instanceof DuplicateBookmarkError) {
@@ -32921,7 +33485,7 @@ function createApi(vault, options = {}) {
     c.header("Content-Type", getMimeType(path) ?? "application/octet-stream");
     c.header("Cache-Control", "public, max-age=31536000, immutable");
     c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
-    return c.body(Readable3.toWeb(createReadStream2(path)));
+    return c.body(Readable4.toWeb(createReadStream2(path)));
   }).get("/tags", async (c) => c.json(await vault.listTags())).get("/todos", async (c) => c.json(await vault.listTodos())).post(
     "/calendar/:date",
     zValidator2("param", external_exports.object({ date: external_exports.string() })),
@@ -33090,7 +33654,7 @@ function createApi(vault, options = {}) {
       const { parent, name } = c.req.valid("json");
       return c.json({ path: await createFolder(parent, name) });
     }
-  ).get("/settings", async (c) => c.json(await vault.getSettings())).patch(
+  ).route("/backup", createBackupRoutes(options.backups)).get("/settings", async (c) => c.json(await vault.getSettings())).patch(
     "/settings",
     zValidator2("json", settingsPatch),
     async (c) => c.json(await vault.updateSettings(c.req.valid("json")))
@@ -33192,7 +33756,7 @@ function createApi(vault, options = {}) {
     c.header("Content-Type", getMimeType(path) ?? "application/octet-stream");
     c.header("Cache-Control", "public, max-age=31536000, immutable");
     c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
-    return c.body(Readable3.toWeb(createReadStream2(path)));
+    return c.body(Readable4.toWeb(createReadStream2(path)));
   }).get(
     "/agenda",
     zValidator2("query", external_exports.object({ from: isoDay, to: isoDay.optional() })),
@@ -33282,12 +33846,12 @@ function createApi(vault, options = {}) {
 }
 function createFileRoutes(vault) {
   return new Hono3().get("/*", async (c) => {
-    const relative4 = decodeURIComponent(c.req.path.replace(/^\/files\//, ""));
-    const clean2 = normalize(relative4);
+    const relative6 = decodeURIComponent(c.req.path.replace(/^\/files\//, ""));
+    const clean2 = normalize(relative6);
     if (clean2.startsWith("..") || clean2.split("/").some((segment) => segment.startsWith("."))) {
       return c.json({ error: "Not found" }, 404);
     }
-    const path = join3(vault.dataDir, clean2);
+    const path = join4(vault.dataDir, clean2);
     const info = await stat2(path).catch(() => null);
     if (!info?.isFile()) return c.json({ error: "Not found" }, 404);
     const etag2 = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
@@ -33300,7 +33864,7 @@ function createFileRoutes(vault) {
       "Content-Security-Policy",
       "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
     );
-    return c.body(Readable3.toWeb(createReadStream2(path)));
+    return c.body(Readable4.toWeb(createReadStream2(path)));
   });
 }
 
@@ -36493,10 +37057,10 @@ function isValidJWT2(jwt2, alg) {
   if (!jwtRegex.test(jwt2))
     return false;
   try {
-    const [header] = jwt2.split(".");
-    if (!header)
+    const [header2] = jwt2.split(".");
+    if (!header2)
       return false;
-    const base643 = header.replace(/-/g, "+").replace(/_/g, "/").padEnd(header.length + (4 - header.length % 4) % 4, "=");
+    const base643 = header2.replace(/-/g, "+").replace(/_/g, "/").padEnd(header2.length + (4 - header2.length % 4) % 4, "=");
     const decoded = JSON.parse(atob(base643));
     if (typeof decoded !== "object" || decoded === null)
       return false;
@@ -42781,8 +43345,8 @@ function validateToolName(name) {
 function issueToolNameWarning(name, warnings) {
   if (warnings.length > 0) {
     console.warn(`Tool name validation warning for "${name}":`);
-    for (const warning of warnings) {
-      console.warn(`  - ${warning}`);
+    for (const warning2 of warnings) {
+      console.warn(`  - ${warning2}`);
     }
     console.warn("Tool registration will proceed, but this may cause compatibility issues.");
     console.warn("Consider updating the tool name to conform to the MCP tool naming standard.");
@@ -43677,16 +44241,16 @@ function describeTree2(nodes2) {
   for (const node2 of nodes2)
     children.set(node2.parentId, [...children.get(node2.parentId) ?? [], node2]);
   const lines = [];
-  const walk = (parentId, depth) => {
+  const walk2 = (parentId, depth) => {
     const list = (children.get(parentId) ?? []).toSorted((a, b) => a.position - b.position);
     for (const node2 of list) {
       lines.push(
         `${"  ".repeat(depth)}- ${node2.kind === "folder" ? "\u{1F4C1} " : ""}${node2.title}  (${node2.path}, id ${node2.id})`
       );
-      walk(node2.id, depth + 1);
+      walk2(node2.id, depth + 1);
     }
   };
-  walk(null, 0);
+  walk2(null, 0);
   return lines.join("\n") || "(no notes yet)";
 }
 function describeBookmarks2(all, unsorted) {
@@ -43767,7 +44331,7 @@ function createMcpServer(vault, author) {
       const node2 = await vault.resolveRef(note);
       const detail = await vault.getNote(node2.id);
       const backlinks = await vault.backlinks(node2.id);
-      const header = [
+      const header2 = [
         `# ${node2.title}`,
         `path: ${node2.path} \xB7 id: ${node2.id} \xB7 updated: ${formatDateTime(node2.updatedAt)}`,
         detail.tags.length ? `tags: ${detail.tags.join(", ")}` : null,
@@ -43775,7 +44339,7 @@ function createMcpServer(vault, author) {
         backlinks.length ? `linked from: ${backlinks.map((b) => b.path).join(", ")}` : null,
         ...await bookmarkLines(detail.content)
       ].filter(Boolean).join("\n");
-      return text(`${header}
+      return text(`${header2}
 
 ---
 
@@ -43794,9 +44358,9 @@ ${detail.content}`);
         tags: external_exports.array(external_exports.string()).optional()
       }
     },
-    async ({ title, content, parent, tags: tags2 }) => attempt(async () => {
+    async ({ title, content, parent, tags: tags3 }) => attempt(async () => {
       const parentId = parent ? (await vault.resolveRef(parent)).id : null;
-      return json3(await vault.createPage({ title, content, parentId, tags: tags2, author }));
+      return json3(await vault.createPage({ title, content, parentId, tags: tags3, author }));
     })
   );
   server.registerTool(
@@ -43988,7 +44552,7 @@ ${items.filter((item) => item.date === d).map(agendaLine).join("\n")}`
       description: "Replaces the tags of a note.",
       inputSchema: { note: ref, tags: external_exports.array(external_exports.string()) }
     },
-    async ({ note, tags: tags2 }) => attempt(async () => json3(await vault.setTags((await vault.resolveRef(note)).id, tags2)))
+    async ({ note, tags: tags3 }) => attempt(async () => json3(await vault.setTags((await vault.resolveRef(note)).id, tags3)))
   );
   server.registerTool(
     "set_icon",
@@ -44301,7 +44865,7 @@ function createMcpRoutes(vault) {
 function createApp(vault, options = {}) {
   const app = new Hono3().use(guard({ allowedHosts: options.allowedHosts })).route("/api", createApi(vault, options)).route("/mcp", createMcpRoutes(vault)).route("/files", createFileRoutes(vault)).get("/health", (c) => c.json({ ok: true }));
   const webDir = options.webDir;
-  if (webDir && existsSync4(webDir)) {
+  if (webDir && existsSync5(webDir)) {
     app.use("/*", async (c, next) => {
       await next();
       if (!c.res.headers.has("cache-control")) {
@@ -44311,10 +44875,908 @@ function createApp(vault, options = {}) {
     });
     app.use("/*", etag());
     app.use("/*", serveStatic({ root: webDir }));
-    const shell = readFile2(join4(webDir, "index.html"), "utf8");
+    const shell = readFile3(join5(webDir, "index.html"), "utf8");
     app.get("/*", async (c) => c.html(await shell));
   }
   return app;
+}
+
+// ../server/src/backup/service.ts
+import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync as existsSync6 } from "node:fs";
+import { mkdir as mkdir3, mkdtemp, readFile as readFile4, rename, rm, writeFile as writeFile2 } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename as basename3, dirname as dirname3, join as join7 } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// ../server/src/backup/policy.ts
+import { homedir as homedir2 } from "node:os";
+import { join as join6, relative as relative2, sep as sep2 } from "node:path";
+var BACKUP_EXTENSION = ".tandem";
+var TIERS = ["yearly", "monthly", "daily"];
+function stamp(time4) {
+  return new Date(time4).toISOString().replace(/\.\d+Z$/, "Z").replace(/:/g, "-");
+}
+function parseStamp(text4) {
+  const match2 = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z$/.exec(text4);
+  if (!match2) return null;
+  const time4 = Date.parse(`${match2[1]}T${match2[2]}:${match2[3]}:${match2[4]}Z`);
+  return Number.isNaN(time4) ? null : time4;
+}
+var tierPrefix = backupTierPrefix;
+function backupKey(prefix, tier, time4) {
+  return `${tierPrefix(prefix, tier)}${stamp(time4)}${BACKUP_EXTENSION}`;
+}
+function backupEntries(prefix, objects) {
+  const entries = [];
+  for (const object3 of objects) {
+    for (const tier of TIERS) {
+      const start = tierPrefix(prefix, tier);
+      if (!object3.key.startsWith(start) || !object3.key.endsWith(BACKUP_EXTENSION)) continue;
+      const createdAt = parseStamp(object3.key.slice(start.length, -BACKUP_EXTENSION.length));
+      if (createdAt !== null) entries.push({ key: object3.key, tier, createdAt, size: object3.size });
+    }
+  }
+  return entries.toSorted((a, b) => b.createdAt - a.createdAt);
+}
+function tierFor(time4, existing) {
+  const year = new Date(time4).toISOString().slice(0, 4);
+  const month = new Date(time4).toISOString().slice(0, 7);
+  const created = (tier, period) => existing.some(
+    (entry2) => entry2.tier === tier && new Date(entry2.createdAt).toISOString().startsWith(period)
+  );
+  if (!created("yearly", year)) return "yearly";
+  if (!created("monthly", month) && !created("yearly", month)) return "monthly";
+  return "daily";
+}
+function backupDue(now, lastSuccess) {
+  if (lastSuccess === null) return true;
+  return new Date(now).toDateString() !== new Date(lastSuccess).toDateString();
+}
+function nextBackupAt(now, lastSuccess) {
+  if (backupDue(now, lastSuccess)) return now;
+  const next = new Date(lastSuccess);
+  next.setHours(24, 0, 0, 0);
+  return next.getTime();
+}
+var CLOUD_STORAGE = {
+  GoogleDrive: "Google Drive",
+  OneDrive: "OneDrive",
+  Dropbox: "Dropbox",
+  Box: "Box",
+  pCloudDrive: "pCloud"
+};
+function detectSync(folder, home = homedir2()) {
+  const inside = (base) => {
+    const rel = relative2(base, folder);
+    return rel && !rel.startsWith("..") && !rel.startsWith(sep2) ? rel : null;
+  };
+  if (inside(join6(home, "Library", "Mobile Documents"))) return "iCloud Drive";
+  const cloud = inside(join6(home, "Library", "CloudStorage"));
+  if (cloud) {
+    const name = cloud.split(sep2)[0];
+    const service = name.split("-")[0];
+    return CLOUD_STORAGE[service] ?? name;
+  }
+  if (inside(join6(home, "Dropbox"))) return "Dropbox";
+  return null;
+}
+
+// ../server/src/backup/s3.ts
+import { createHash as createHash3, createHmac } from "node:crypto";
+import { Readable as Readable5 } from "node:stream";
+var S3Error = class extends Error {
+  status;
+  code;
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+};
+var sha2562 = (data) => createHash3("sha256").update(data).digest("hex");
+var hmac = (key, data) => createHmac("sha256", key).update(data).digest();
+function encode3(value, keepSlash = false) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%2F/g, keepSlash ? "/" : "%2F");
+}
+function sign(input2) {
+  const { url: url2, region, credentials, amzDate } = input2;
+  const date5 = amzDate.slice(0, 8);
+  const headers = {};
+  for (const [name, value] of Object.entries(input2.headers)) {
+    headers[name.toLowerCase()] = value.trim().replace(/\s+/g, " ");
+  }
+  headers.host = url2.host;
+  const names = Object.keys(headers).toSorted();
+  const query = [...url2.searchParams.entries()].map(([key2, value]) => [encode3(key2), encode3(value)]).toSorted(([a, x], [b, y]) => a === b ? x < y ? -1 : 1 : a < b ? -1 : 1).map(([key2, value]) => `${key2}=${value}`).join("&");
+  const canonical = [
+    input2.method,
+    encode3(decodeURIComponent(url2.pathname), true),
+    query,
+    names.map((name) => `${name}:${headers[name]}
+`).join(""),
+    names.join(";"),
+    input2.payloadHash
+  ].join("\n");
+  const scope = `${date5}/${region}/s3/aws4_request`;
+  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha2562(canonical)].join("\n");
+  let key = hmac(`AWS4${credentials.secretAccessKey}`, date5);
+  for (const part of [region, "s3", "aws4_request"]) key = hmac(key, part);
+  const signature = createHmac("sha256", key).update(toSign).digest("hex");
+  return `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`;
+}
+function unescape2(text4) {
+  return text4.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
+function tags(xml, name) {
+  return [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g"))].map(
+    (match2) => unescape2(match2[1])
+  );
+}
+function createS3Client(storage2, credentials, options = {}) {
+  const fetchFn = options.fetch ?? globalThis.fetch;
+  const now = options.now ?? Date.now;
+  const endpoint = new URL(storage2.endpoint);
+  const virtualHost = endpoint.hostname.endsWith("amazonaws.com");
+  function urlOf(key, query = {}) {
+    const path = key ? `/${key.split("/").map((part) => encode3(part)).join("/")}` : "/";
+    const base = new URL(endpoint);
+    if (virtualHost) {
+      base.hostname = `${storage2.bucket}.${endpoint.hostname}`;
+      base.pathname = path;
+    } else {
+      base.pathname = `${endpoint.pathname.replace(/\/$/, "")}/${encode3(storage2.bucket)}${key ? path : ""}`;
+    }
+    for (const [name, value] of Object.entries(query)) base.searchParams.set(name, value);
+    return base;
+  }
+  async function request(method, key, init = {}) {
+    const url2 = urlOf(key, init.query);
+    const amzDate = new Date(now()).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    const payloadHash = sha2562(init.body ?? "");
+    const headers = {
+      ...init.headers,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate
+    };
+    headers.authorization = sign({
+      method,
+      url: url2,
+      headers: { ...init.headers, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate },
+      payloadHash,
+      region: storage2.region,
+      credentials,
+      amzDate
+    });
+    let response;
+    try {
+      response = await fetchFn(url2, {
+        method,
+        headers,
+        body: init.body ? new Uint8Array(init.body) : void 0,
+        signal: AbortSignal.timeout(init.timeoutMs ?? 3e4)
+      });
+    } catch (error62) {
+      const cause = error62 instanceof Error ? error62.cause : void 0;
+      throw new S3Error(
+        0,
+        "Network",
+        `Can't reach ${endpoint.host}: ${cause?.message ?? error62.message}`
+      );
+    }
+    if (!response.ok) {
+      const text4 = method === "HEAD" ? "" : await response.text().catch(() => "");
+      const code = tags(text4, "Code")[0] ?? String(response.status);
+      const message = tags(text4, "Message")[0] ?? response.statusText;
+      throw new S3Error(response.status, code, `${code}: ${message}`);
+    }
+    return response;
+  }
+  async function bucketSetting(name) {
+    try {
+      return await (await request("GET", "", { query: { [name]: "" } })).text();
+    } catch (error62) {
+      if (error62 instanceof S3Error && error62.status === 404) return null;
+      throw error62;
+    }
+  }
+  return {
+    async put(key, body, metadata = {}) {
+      const headers = { "content-type": "application/octet-stream" };
+      for (const [name, value] of Object.entries(metadata)) headers[`x-amz-meta-${name}`] = value;
+      await request("PUT", key, { body, headers, timeoutMs: 15 * 6e4 });
+    },
+    async get(key) {
+      const response = await request("GET", key, { timeoutMs: 15 * 6e4 });
+      const metadata = {};
+      response.headers.forEach((value, name) => {
+        if (name.startsWith("x-amz-meta-")) metadata[name.slice(11)] = value;
+      });
+      const body = response.body ? Readable5.fromWeb(response.body) : (async function* () {
+      })();
+      return { body, metadata };
+    },
+    async delete(key) {
+      await request("DELETE", key);
+    },
+    async list(prefix) {
+      const objects = [];
+      let token;
+      do {
+        const query = { "list-type": "2", prefix };
+        if (token) query["continuation-token"] = token;
+        const xml = await (await request("GET", "", { query })).text();
+        for (const contents of tags(xml, "Contents")) {
+          objects.push({
+            key: tags(contents, "Key")[0] ?? "",
+            size: Number(tags(contents, "Size")[0] ?? 0)
+          });
+        }
+        token = tags(xml, "IsTruncated")[0] === "true" ? tags(xml, "NextContinuationToken")[0] : void 0;
+      } while (token);
+      return objects;
+    },
+    async versioning() {
+      const xml = await bucketSetting("versioning");
+      return xml && tags(xml, "Status")[0] || null;
+    },
+    async objectLock() {
+      const xml = await bucketSetting("object-lock").catch((error62) => {
+        if (error62 instanceof S3Error && /ObjectLockConfigurationNotFound/.test(error62.code))
+          return null;
+        throw error62;
+      });
+      return !!xml && tags(xml, "ObjectLockEnabled")[0] === "Enabled";
+    },
+    async lifecycle() {
+      const xml = await bucketSetting("lifecycle").catch((error62) => {
+        if (error62 instanceof S3Error && /NoSuchLifecycleConfiguration/.test(error62.code)) return null;
+        throw error62;
+      });
+      if (!xml) return [];
+      return tags(xml, "Rule").map((rule) => {
+        const expiration = tags(rule, "Expiration")[0];
+        const noncurrent = tags(rule, "NoncurrentVersionExpiration")[0];
+        const days = (text4, name) => text4 && tags(text4, name)[0] ? Number(tags(text4, name)[0]) : null;
+        return {
+          prefix: tags(rule, "Prefix")[0] ?? "",
+          enabled: tags(rule, "Status")[0] === "Enabled",
+          expirationDays: days(expiration, "Days"),
+          noncurrentDays: days(noncurrent, "NoncurrentDays")
+        };
+      });
+    }
+  };
+}
+
+// ../server/src/backup/service.ts
+var DEFAULT_CONFIG = {
+  enabled: false,
+  storage: null,
+  folderSynced: null,
+  keySavedAt: null
+};
+var HOUR = 36e5;
+var STEPS = [
+  {
+    id: "setup",
+    title: "Backups are set up",
+    explanation: "The storage, its credentials and the encryption key are all in place: without one of them, no backup can be made."
+  },
+  {
+    id: "synced",
+    title: "The notes folder is synced",
+    explanation: "A sync service (iCloud Drive, Dropbox, Google Drive, OneDrive\u2026) keeps a live copy of your notes away from this Mac, so losing it loses nothing written since the last backup. Sync is not a backup: a deleted or damaged note is synced too, hence the backups."
+  },
+  {
+    id: "key-saved",
+    title: "The recovery key is saved elsewhere",
+    explanation: "Backups are encrypted with a key kept in this Mac's Keychain. If this Mac is lost, only a copy of it (in the Passwords app) can open them."
+  },
+  {
+    id: "schedule",
+    title: "Backups run every day",
+    explanation: `One backup a day, kept ${BACKUP_RETENTION_DAYS.daily} days; the first of each month is kept a year, the first of each year 3 years.`
+  },
+  {
+    id: "connect",
+    title: "The storage answers",
+    explanation: "Tandem reaches the bucket with its credentials and lists the backups. The bucket is away from this Mac: a lost, stolen or broken Mac leaves it untouched."
+  },
+  {
+    id: "upload",
+    title: "A new backup uploads",
+    explanation: "A complete backup is made now (the notes folder with its history, and a copy of the database), encrypted and sent to the bucket: what the daily backup does."
+  },
+  {
+    id: "download",
+    title: "The backup downloads whole",
+    explanation: "The backup just sent is downloaded again and its fingerprint (SHA-256) compared with what was sent. A backup that exists but cannot be downloaded is no backup."
+  },
+  {
+    id: "encrypted",
+    title: "The backup is encrypted",
+    explanation: "The downloaded file is checked to be encrypted (AES-256-GCM) with your key: without it, nothing in it can be read, and any change to it is detected. A wrong key is tried too, and must fail."
+  },
+  {
+    id: "restore",
+    title: "The backup restores",
+    explanation: "The backup is decrypted and unpacked into a temporary folder; every file is compared with the list made while backing up, and the database copy is checked. Your notes are not touched."
+  },
+  {
+    id: "protection",
+    title: "Backups can't be deleted or overwritten",
+    explanation: "Whoever takes control of this Mac holds Tandem's credentials. With versioning (or Object Lock) on the bucket and credentials that can't delete, they still can't destroy the backups."
+  },
+  {
+    id: "retention",
+    title: "Old backups expire",
+    explanation: `The bucket's lifecycle rules remove backups past their keeping time (daily ${BACKUP_RETENTION_DAYS.daily} days, monthly ${BACKUP_RETENTION_DAYS.monthly}, yearly ${BACKUP_RETENTION_DAYS.yearly}), so the bucket doesn't grow forever. Tandem itself never deletes a backup.`
+  }
+];
+var StepOutcome = class {
+  status;
+  detail;
+  constructor(status, detail) {
+    this.status = status;
+    this.detail = detail;
+  }
+};
+var ok = (detail) => new StepOutcome("ok", detail);
+var warning = (detail) => new StepOutcome("warning", detail);
+var failure2 = (detail) => new StepOutcome("error", detail);
+async function collect(source) {
+  const chunks = [];
+  for await (const chunk of source) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}
+async function* bytes(buffer) {
+  yield buffer;
+}
+var sha2563 = (data) => createHash4("sha256").update(data).digest("hex");
+function messageOf(error62) {
+  return error62 instanceof Error ? error62.message : String(error62);
+}
+function cleanStorage(storage2) {
+  const endpoint = storage2.endpoint.trim().replace(/\/+$/, "");
+  let url2;
+  try {
+    url2 = new URL(endpoint);
+  } catch {
+    throw new ValidationError(
+      "The endpoint must be a web address, like https://s3.eu-west-3.amazonaws.com."
+    );
+  }
+  const local2 = ["localhost", "127.0.0.1", "[::1]"].includes(url2.hostname);
+  if (url2.protocol !== "https:" && !(url2.protocol === "http:" && local2)) {
+    throw new ValidationError("The endpoint must use https.");
+  }
+  const bucket = storage2.bucket.trim();
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+    throw new ValidationError(
+      "Invalid bucket name: 3 to 63 lowercase letters, digits, dots and dashes."
+    );
+  }
+  const prefix = storage2.prefix.trim().replace(/^\/+|\/+$/g, "");
+  if (prefix.split("/").some((part) => part === ".." || part === ".")) {
+    throw new ValidationError("Invalid folder.");
+  }
+  return { endpoint, region: storage2.region.trim() || "us-east-1", bucket, prefix };
+}
+var BackupService = class {
+  dataDir;
+  options;
+  now;
+  statePath;
+  state = null;
+  running = null;
+  check = null;
+  timers = [];
+  constructor(options) {
+    this.options = options;
+    this.dataDir = options.dataDir;
+    this.now = options.now ?? Date.now;
+    this.statePath = join7(options.stateDir, "backup.json");
+  }
+  // --- State ------------------------------------------------------------------------------
+  async load() {
+    if (this.state) return this.state;
+    let saved = {};
+    try {
+      saved = JSON.parse(await readFile4(this.statePath, "utf8"));
+    } catch {
+    }
+    this.state = {
+      config: { ...DEFAULT_CONFIG, ...saved.config },
+      lastBackup: saved.lastBackup ?? null,
+      lastAttempt: saved.lastAttempt ?? null,
+      lastCheck: saved.lastCheck ?? null
+    };
+    return this.state;
+  }
+  async save() {
+    const state = await this.load();
+    await mkdir3(dirname3(this.statePath), { recursive: true });
+    await writeFile2(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}
+`);
+    await rename(`${this.statePath}.tmp`, this.statePath);
+  }
+  async credentials() {
+    const value = await this.options.secrets.get("s3-credentials");
+    return value ? JSON.parse(value) : null;
+  }
+  async key() {
+    const value = await this.options.secrets.get("encryption-key");
+    return value ? decodeRecoveryKey(value) : null;
+  }
+  async status() {
+    const state = await this.load();
+    const credentials = await this.credentials();
+    const key = await this.key();
+    const { config: config2 } = state;
+    const ready = config2.enabled && !!config2.storage && !!credentials && !!key;
+    const id = credentials?.accessKeyId;
+    return {
+      available: true,
+      reason: null,
+      config: config2,
+      accessKeyHint: id ? `${id.slice(0, 4)}\u2026${id.slice(-4)}` : null,
+      keyFingerprint: key ? keyFingerprint(key) : null,
+      detectedSync: detectSync(this.dataDir),
+      lastBackup: state.lastBackup,
+      lastAttempt: state.lastAttempt,
+      nextBackupAt: ready ? nextBackupAt(this.now(), state.lastBackup?.at ?? null) : null,
+      lastCheck: state.lastCheck?.result ? {
+        at: state.lastCheck.finishedAt ?? state.lastCheck.startedAt,
+        result: state.lastCheck.result
+      } : null,
+      busy: this.running !== null
+    };
+  }
+  async updateConfig(patch) {
+    const state = await this.load();
+    const config2 = { ...state.config };
+    if (patch.enabled !== void 0) config2.enabled = patch.enabled;
+    if (patch.storage !== void 0) config2.storage = patch.storage && cleanStorage(patch.storage);
+    if (patch.folderSynced !== void 0) config2.folderSynced = patch.folderSynced;
+    if (patch.keySaved !== void 0) config2.keySavedAt = patch.keySaved ? this.now() : null;
+    state.config = config2;
+    await this.save();
+    return this.status();
+  }
+  async setCredentials(credentials) {
+    const accessKeyId = credentials.accessKeyId.trim();
+    const secretAccessKey = credentials.secretAccessKey.trim();
+    if (!accessKeyId || !secretAccessKey) {
+      throw new ValidationError("Both the access key ID and the secret access key are needed.");
+    }
+    await this.options.secrets.set(
+      "s3-credentials",
+      JSON.stringify({ accessKeyId, secretAccessKey })
+    );
+    return this.status();
+  }
+  /**
+   * Sets the encryption key: a new one (`recoveryKey` absent) or one written down before (to
+   * read backups made elsewhere). Replacing a key needs `replace`: backups made with the old
+   * one then need the old one to restore. Returns the recovery key, to show once.
+   */
+  async setKey(input2) {
+    const current = await this.key();
+    if (current && !input2.replace) {
+      throw new ValidationError("There is already an encryption key: replace it on purpose.");
+    }
+    let key;
+    try {
+      key = input2.recoveryKey ? decodeRecoveryKey(input2.recoveryKey) : generateKey();
+    } catch (error62) {
+      throw new ValidationError(messageOf(error62));
+    }
+    const recoveryKey = encodeRecoveryKey(key);
+    await this.options.secrets.set("encryption-key", recoveryKey);
+    const state = await this.load();
+    state.config.keySavedAt = input2.recoveryKey ? this.now() : null;
+    await this.save();
+    return { recoveryKey, fingerprint: keyFingerprint(key) };
+  }
+  /** Everything to restore elsewhere, for a Passwords entry (asked for on purpose). */
+  async recoveryKit() {
+    const key = await this.key();
+    if (!key) throw new ValidationError("There is no encryption key yet.");
+    const credentials = await this.credentials();
+    return {
+      recoveryKey: encodeRecoveryKey(key),
+      fingerprint: keyFingerprint(key),
+      storage: (await this.load()).config.storage,
+      accessKeyId: credentials?.accessKeyId ?? null,
+      secretAccessKey: credentials?.secretAccessKey ?? null
+    };
+  }
+  // --- Running one thing at a time -------------------------------------------------------------
+  exclusive(task) {
+    if (this.running) throw new ValidationError("A backup, check or restore is already running.");
+    const promise2 = task().finally(() => {
+      this.running = null;
+    });
+    this.running = promise2;
+    return promise2;
+  }
+  async setup() {
+    const { config: config2 } = await this.load();
+    const credentials = await this.credentials();
+    const key = await this.key();
+    const missing = [
+      !config2.storage && "the storage",
+      !credentials && "its credentials",
+      !key && "an encryption key"
+    ].filter(Boolean);
+    if (missing.length || !config2.storage || !credentials || !key) {
+      throw new ValidationError(`Backups need ${missing.join(", ")} (Settings \u203A Backup).`);
+    }
+    const client = createS3Client(config2.storage, credentials, {
+      fetch: this.options.fetch,
+      now: this.now
+    });
+    return { client, key, storage: config2.storage };
+  }
+  async list() {
+    const { client, storage: storage2 } = await this.setup();
+    return backupEntries(
+      storage2.prefix,
+      await client.list(storage2.prefix ? `${storage2.prefix}/` : "")
+    );
+  }
+  /** Makes a backup and uploads it. */
+  backupNow() {
+    return this.exclusive(async () => (await this.makeBackup()).entry);
+  }
+  async makeBackup() {
+    const state = await this.load();
+    const at = this.now();
+    try {
+      const { client, key, storage: storage2 } = await this.setup();
+      const temporary = await mkdtemp(join7(this.options.tmpDir ?? tmpdir(), "tandem-backup-"));
+      try {
+        const database = join7(temporary, "tandem.db");
+        this.options.snapshotDatabase(database);
+        let manifest2 = null;
+        const archive = createArchive(this.dataDir, database, at, (value) => manifest2 = value);
+        const file2 = await collect(encrypt(archive, key));
+        const hash2 = sha2563(file2);
+        const existing = backupEntries(
+          storage2.prefix,
+          await client.list(storage2.prefix ? `${storage2.prefix}/` : "")
+        );
+        const tier = tierFor(at, existing);
+        const objectKey = backupKey(storage2.prefix, tier, at);
+        await client.put(objectKey, file2, { sha256: hash2 });
+        state.lastBackup = { at, key: objectKey, size: file2.length };
+        state.lastAttempt = { at, error: null };
+        await this.save();
+        return {
+          entry: { key: objectKey, tier, createdAt: at, size: file2.length },
+          sha256: hash2,
+          manifest: manifest2
+        };
+      } finally {
+        await rm(temporary, { recursive: true, force: true });
+      }
+    } catch (error62) {
+      state.lastAttempt = { at, error: messageOf(error62) };
+      await this.save();
+      throw error62;
+    }
+  }
+  // --- Schedule ------------------------------------------------------------------------------
+  /** Checks every hour (and a minute after starting) whether the day's backup is due. */
+  start() {
+    const tick = () => void this.scheduled().catch(
+      (error62) => console.error("Backup failed:", messageOf(error62))
+    );
+    this.timers.push(setTimeout(tick, 6e4), setInterval(tick, HOUR));
+  }
+  stop() {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers = [];
+  }
+  /** The scheduled backup, when on, set up, due and nothing else runs. True if it ran. */
+  async scheduled() {
+    const state = await this.load();
+    if (!state.config.enabled || this.running) return false;
+    if (!backupDue(this.now(), state.lastBackup?.at ?? null)) return false;
+    if (state.lastAttempt?.error && this.now() - state.lastAttempt.at < HOUR - 6e4) return false;
+    await this.backupNow();
+    return true;
+  }
+  // --- Safety check ---------------------------------------------------------------------------
+  /** The check running, or the last one. */
+  async currentCheck() {
+    return this.check ?? (await this.load()).lastCheck;
+  }
+  /** Starts the safety check (it runs in the background: follow it with currentCheck). */
+  async startCheck() {
+    const check2 = {
+      startedAt: this.now(),
+      finishedAt: null,
+      result: null,
+      steps: STEPS.map(({ id, title, explanation }) => ({
+        id,
+        title,
+        explanation,
+        status: "pending",
+        detail: null
+      }))
+    };
+    void this.exclusive(async () => {
+      this.check = check2;
+      try {
+        await this.runCheck(check2);
+      } finally {
+        check2.finishedAt = this.now();
+        const statuses = new Set(check2.steps.map((step) => step.status));
+        check2.result = statuses.has("error") ? "error" : statuses.has("warning") ? "warning" : "ok";
+        const state = await this.load();
+        state.lastCheck = check2;
+        await this.save();
+        this.check = null;
+      }
+    }).catch((error62) => console.error("Backup check failed:", messageOf(error62)));
+    return check2;
+  }
+  async runCheck(check2) {
+    const step = async (id, run4) => {
+      const current = check2.steps.find((item) => item.id === id);
+      current.status = "running";
+      try {
+        const outcome = await run4();
+        current.status = outcome.status;
+        current.detail = outcome.detail;
+      } catch (error62) {
+        current.status = "error";
+        current.detail = error62 instanceof StepOutcome ? error62.detail : messageOf(error62);
+      }
+      return current.status;
+    };
+    const skipRest = (from, reason) => {
+      let after = false;
+      for (const item of check2.steps) {
+        if (item.id === from) after = true;
+        if (after && item.status === "pending") {
+          item.status = "skipped";
+          item.detail = reason;
+        }
+      }
+    };
+    const state = await this.load();
+    const { config: config2 } = state;
+    let context = null;
+    await step("setup", async () => {
+      context = await this.setup().catch((error62) => {
+        throw failure2(messageOf(error62));
+      });
+      const where = this.options.secrets.label;
+      return config2.enabled ? ok(
+        `Storage: ${config2.storage.bucket} at ${new URL(config2.storage.endpoint).host}. Credentials and key in ${where}.`
+      ) : warning(
+        `Set up, but daily backups are off: turn them on above. Credentials and key in ${where}.`
+      );
+    });
+    await step("synced", async () => {
+      const detected = detectSync(this.dataDir);
+      if (config2.folderSynced === false) return warning("You said the notes folder is not synced.");
+      if (detected) return ok(`In ${detected} (${this.dataDir}).`);
+      if (config2.folderSynced) return ok("You said the notes folder is synced by a service.");
+      return warning(
+        `No sync service found for ${this.dataDir}. If one syncs it, say so in Settings \u203A Backup.`
+      );
+    });
+    await step("key-saved", async () => {
+      const at = (await this.load()).config.keySavedAt;
+      return at ? ok(`You confirmed it on ${formatDateTime(at)}.`) : warning("Not confirmed yet: save the recovery kit in the Passwords app, then confirm.");
+    });
+    await step("schedule", async () => {
+      if (!config2.enabled) return warning("Daily backups are off.");
+      const last = (await this.load()).lastBackup;
+      if (!last) return warning("No backup yet: this check makes the first one.");
+      const age = this.now() - last.at;
+      const detail = `Last backup: ${formatDateTime(last.at)}.`;
+      return age > 48 * HOUR ? warning(`${detail} More than two days ago: is this Mac often off?`) : ok(detail);
+    });
+    if (!context) {
+      skipRest("connect", "Needs the set-up above.");
+      return;
+    }
+    const { client, key, storage: storage2 } = context;
+    const connected = await step("connect", async () => {
+      const entries = backupEntries(
+        storage2.prefix,
+        await client.list(storage2.prefix ? `${storage2.prefix}/` : "")
+      );
+      const count2 = (tier) => entries.filter((entry2) => entry2.tier === tier).length;
+      return ok(
+        entries.length ? `${entries.length} backups in the bucket (${count2("daily")} daily, ${count2("monthly")} monthly, ${count2("yearly")} yearly).` : "Reached the bucket: no backup in it yet."
+      );
+    });
+    if (connected === "error") {
+      skipRest("upload", "Needs the storage to answer.");
+      return;
+    }
+    let made = null;
+    await step("upload", async () => {
+      made = await this.makeBackup();
+      return ok(
+        `${made.entry.key}: ${formatSize(made.entry.size)}, ${made.manifest.pages} pages and ${made.manifest.files.length} files in all (${made.entry.tier}).`
+      );
+    });
+    if (!made) {
+      skipRest("download", "Needs a backup in the bucket.");
+      return;
+    }
+    const backup = made;
+    let file2 = null;
+    await step("download", async () => {
+      const { body, metadata } = await client.get(backup.entry.key);
+      const downloaded2 = await collect(body);
+      const hash2 = sha2563(downloaded2);
+      if (hash2 !== backup.sha256) {
+        throw failure2(
+          `The downloaded file differs from the one sent (${formatSize(downloaded2.length)}).`
+        );
+      }
+      file2 = downloaded2;
+      const stored = metadata.sha256 === hash2 ? " The bucket holds the same fingerprint." : "";
+      return ok(
+        `${formatSize(downloaded2.length)}, SHA-256 ${hash2.slice(0, 12)}\u2026, identical to what was sent.${stored}`
+      );
+    });
+    if (!file2) {
+      skipRest("encrypted", "Needs the downloaded backup.");
+      return;
+    }
+    const downloaded = file2;
+    await step("encrypted", async () => {
+      const { backup: isBackup, keyMatches } = inspectHeader(downloaded, key);
+      if (!isBackup) throw failure2("The file is not in the encrypted format.");
+      if (!keyMatches) throw failure2("The file needs another key than this one.");
+      if (downloaded.includes(Buffer.from(MANIFEST)))
+        throw failure2("Readable text found in the file.");
+      const wrongKey = await collect(decrypt(bytes(downloaded), randomBytes2(32))).then(
+        () => true,
+        () => false
+      );
+      if (wrongKey) throw failure2("Another key opened it.");
+      return ok(
+        "AES-256-GCM, with your key (fingerprint " + keyFingerprint(key) + "). No readable content; a wrong key fails."
+      );
+    });
+    await step("restore", async () => {
+      const temporary = await mkdtemp(
+        join7(this.options.tmpDir ?? tmpdir(), "tandem-restore-check-")
+      );
+      try {
+        const { manifest: manifest2, mismatches } = await extractArchive(
+          decrypt(bytes(downloaded), key),
+          temporary
+        );
+        if (mismatches.length) {
+          throw failure2(
+            `${mismatches.length} files differ from the backup's list, e.g. ${mismatches[0]}.`
+          );
+        }
+        const integrity = databaseIntegrity(join7(temporary, ".tandem", "tandem.db"));
+        if (integrity.error) throw failure2(`The database copy is damaged: ${integrity.error}`);
+        return ok(
+          `${manifest2.files.length} files restored and identical (${manifest2.pages} pages); the database copy is sound (${integrity.nodes} pages and folders).`
+        );
+      } finally {
+        await rm(temporary, { recursive: true, force: true });
+      }
+    });
+    await step("protection", async () => {
+      const versioning = await client.versioning().catch(() => void 0);
+      const locked = await client.objectLock().catch(() => void 0);
+      const probe = `${tierPrefix(storage2.prefix, "daily")}probe-${randomBytes2(4).toString("hex")}.txt`;
+      let canDelete;
+      try {
+        await client.put(probe, Buffer.from("Tandem checks whether it can delete."));
+        await client.delete(probe);
+        canDelete = true;
+      } catch (error62) {
+        if (error62 instanceof S3Error && (error62.status === 403 || error62.code === "AccessDenied"))
+          canDelete = false;
+      }
+      const kept = versioning === "Enabled" || locked === true;
+      const keptText = locked ? "Object Lock is on" : versioning === "Enabled" ? "versioning is on" : null;
+      if (canDelete === false && kept) {
+        return ok(
+          `These credentials can't delete, and ${keptText}: an overwritten backup keeps its earlier version.`
+        );
+      }
+      if (canDelete === false) {
+        return warning(
+          `These credentials can't delete, but versioning is ${versioning === void 0 ? "unknown (they can't read it)" : "off"}: they could still overwrite a backup. Turn on versioning on the bucket.`
+        );
+      }
+      if (kept) {
+        return warning(
+          `${keptText[0].toUpperCase()}${keptText.slice(1)}, so a deleted backup can be recovered, but these credentials can delete: give Tandem credentials without delete.`
+        );
+      }
+      return warning(
+        "These credentials can delete backups and nothing keeps deleted ones: whoever controls this Mac could erase them all. Turn on versioning and give Tandem credentials without delete (Docs \u203A Backups)."
+      );
+    });
+    await step("retention", async () => {
+      let rules;
+      try {
+        rules = await client.lifecycle();
+      } catch {
+        return warning(
+          "These credentials can't read the bucket's lifecycle rules: check them in your provider's console."
+        );
+      }
+      const problems = [];
+      const found = [];
+      for (const tier of ["daily", "monthly", "yearly"]) {
+        const path = tierPrefix(storage2.prefix, tier);
+        const rule = rules.find(
+          (item) => item.enabled && item.expirationDays && path.startsWith(item.prefix)
+        );
+        if (!rule) problems.push(`${tier} backups are kept forever`);
+        else if (rule.expirationDays < BACKUP_RETENTION_DAYS[tier]) {
+          problems.push(
+            `${tier} backups expire after ${rule.expirationDays} days, sooner than ${BACKUP_RETENTION_DAYS[tier]}`
+          );
+        } else found.push(`${tier} ${rule.expirationDays} days`);
+      }
+      return problems.length ? warning(`${problems.join("; ")}. Add the lifecycle rules of Docs \u203A Backups.`) : ok(`Expire: ${found.join(", ")}.`);
+    });
+  }
+  // --- Restore ---------------------------------------------------------------------------------
+  /**
+   * Restores a backup into a new folder next to the notes folder (never over it), checked
+   * against its manifest. Switching to it is the notes folder's change (Settings › General).
+   */
+  restore(objectKey) {
+    return this.exclusive(async () => {
+      const { client, key, storage: storage2 } = await this.setup();
+      const entry2 = backupEntries(storage2.prefix, [{ key: objectKey, size: 0 }])[0];
+      if (!entry2) throw new ValidationError("Not a backup of this bucket.");
+      const day = new Date(entry2.createdAt).toISOString().slice(0, 10);
+      const base = join7(dirname3(this.dataDir), `${basename3(this.dataDir)} restored ${day}`);
+      let path = base;
+      for (let index2 = 2; existsSync6(path); index2++) path = `${base} ${index2}`;
+      const { body } = await client.get(objectKey);
+      const downloaded = await collect(body);
+      try {
+        const { manifest: manifest2, mismatches } = await extractArchive(decrypt(bytes(downloaded), key), path);
+        if (mismatches.length) {
+          throw new ValidationError(
+            `${mismatches.length} files didn't restore identical, e.g. ${mismatches[0]}.`
+          );
+        }
+        return { path, pages: manifest2.pages, files: manifest2.files.length };
+      } catch (error62) {
+        await rm(path, { recursive: true, force: true });
+        if (error62 instanceof BackupKeyError) throw new ValidationError(error62.message);
+        throw error62;
+      }
+    });
+  }
+};
+function databaseIntegrity(path) {
+  if (!existsSync6(path)) return { error: "missing", nodes: 0 };
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    const result = database.prepare("PRAGMA integrity_check").get();
+    const value = Object.values(result)[0];
+    const nodes2 = database.prepare("SELECT count(*) AS count FROM nodes").get().count;
+    return { error: value === "ok" ? null : value ?? "unknown", nodes: nodes2 };
+  } catch (error62) {
+    return { error: messageOf(error62), nodes: 0 };
+  } finally {
+    database.close();
+  }
 }
 
 // ../server/src/port.ts
@@ -44340,9 +45802,9 @@ async function waitForPort(port, hostname3, options = {}) {
 }
 
 // ../server/src/db/client.ts
-import { copyFileSync, existsSync as existsSync5, mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname as dirname2, join as join5 } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { copyFileSync, existsSync as existsSync7, mkdirSync, renameSync, rmSync } from "node:fs";
+import { dirname as dirname4, join as join8 } from "node:path";
+import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.4/node_modules/drizzle-orm/entity.js
@@ -45406,7 +46868,7 @@ function sql(strings, ...params) {
     return new SQL([new StringChunk(str)]);
   }
   sql2.raw = raw2;
-  function join14(chunks, separator) {
+  function join17(chunks, separator) {
     const result = [];
     for (const [i, chunk] of chunks.entries()) {
       if (i > 0 && separator !== void 0) {
@@ -45416,7 +46878,7 @@ function sql(strings, ...params) {
     }
     return new SQL(result);
   }
-  sql2.join = join14;
+  sql2.join = join17;
   function identifier(value) {
     return new Name(value);
   }
@@ -47291,8 +48753,8 @@ var SQLiteDialect = class {
       } else if (is(field, Subquery)) {
         const entries = Object.entries(field._.selectedFields);
         if (entries.length === 1) {
-          const entry = entries[0][1];
-          const fieldDecoder = is(entry, SQL) ? entry.decoder : is(entry, Column) ? { mapFromDriverValue: (v) => entry.mapFromDriverValue(v) } : entry.sql.decoder;
+          const entry2 = entries[0][1];
+          const fieldDecoder = is(entry2, SQL) ? entry2.decoder : is(entry2, Column) ? { mapFromDriverValue: (v) => entry2.mapFromDriverValue(v) } : entry2.sql.decoder;
           if (fieldDecoder) field._.sql.decoder = fieldDecoder;
         }
         chunk.push(field);
@@ -47594,7 +49056,7 @@ var SQLiteDialect = class {
       let selectedRelations = [];
       if (config2.with) {
         selectedRelations = Object.entries(config2.with).filter(
-          (entry) => !!entry[1]
+          (entry2) => !!entry2[1]
         ).map(([tsKey, queryConfig]) => ({
           tsKey,
           queryConfig,
@@ -47929,7 +49391,7 @@ var SQLiteSelectQueryBuilderBase = class extends TypedQueryBuilder {
       const baseTableName = this.tableName;
       const tableName = getTableLikeName(table);
       for (const item of extractUsedTable(table)) this.usedTables.add(item);
-      if (typeof tableName === "string" && this.config.joins?.some((join14) => join14.alias === tableName)) {
+      if (typeof tableName === "string" && this.config.joins?.some((join17) => join17.alias === tableName)) {
         throw new Error(`Alias "${tableName}" is already used in this query`);
       }
       if (!this.isPartialSelect) {
@@ -48593,11 +50055,11 @@ var SQLiteInsertBuilder = class {
     if (values.length === 0) {
       throw new Error("values() must be called with at least one value");
     }
-    const mappedValues = values.map((entry) => {
+    const mappedValues = values.map((entry2) => {
       const result = {};
       const cols = this.table[Table.Symbol.Columns];
-      for (const colKey of Object.keys(entry)) {
-        const colValue = entry[colKey];
+      for (const colKey of Object.keys(entry2)) {
+        const colValue = entry2[colKey];
         result[colKey] = is(colValue, SQL) ? colValue : new Param(colValue, cols[colKey]);
       }
       return result;
@@ -48788,7 +50250,7 @@ var SQLiteUpdateBase = class extends QueryPromise {
   createJoin(joinType) {
     return (table, on) => {
       const tableName = getTableLikeName(table);
-      if (typeof tableName === "string" && this.config.joins.some((join14) => join14.alias === tableName)) {
+      if (typeof tableName === "string" && this.config.joins.some((join17) => join17.alias === tableName)) {
         throw new Error(`Alias "${tableName}" is already used in this query`);
       }
       if (typeof on === "function") {
@@ -49940,7 +51402,7 @@ __export(schema_exports, {
   links: () => links,
   nodes: () => nodes,
   settings: () => settings,
-  tags: () => tags,
+  tags: () => tags2,
   trash: () => trash,
   versions: () => versions2
 });
@@ -49976,7 +51438,7 @@ var nodes = sqliteTable(
   },
   (table) => [index("nodes_hash").on(table.hash)]
 );
-var tags = sqliteTable(
+var tags2 = sqliteTable(
   "tags",
   {
     nodeId: text2("node_id").notNull().references(() => nodes.id, { onDelete: "cascade" }),
@@ -50127,13 +51589,13 @@ async function openDatabase(path, restoreFrom, options = {}) {
   const migrationsFolder = options.migrationsFolder ?? fileURLToPath(new URL("../../drizzle", import.meta.url));
   let restored = false;
   if (path !== ":memory:") {
-    mkdirSync(dirname2(path), { recursive: true });
-    if (!existsSync5(path) && restoreFrom && existsSync5(restoreFrom)) {
+    mkdirSync(dirname4(path), { recursive: true });
+    if (!existsSync7(path) && restoreFrom && existsSync7(restoreFrom)) {
       copyFileSync(restoreFrom, path);
       restored = true;
     }
   }
-  const sqlite = new DatabaseSync(path);
+  const sqlite = new DatabaseSync2(path);
   sqlite.exec(
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"
   );
@@ -50178,8 +51640,8 @@ async function openDatabase(path, restoreFrom, options = {}) {
     db,
     sqlite,
     backup(target) {
-      mkdirSync(dirname2(target), { recursive: true });
-      const temporary = join5(dirname2(target), `.tandem-backup-${process.pid}.tmp`);
+      mkdirSync(dirname4(target), { recursive: true });
+      const temporary = join8(dirname4(target), `.tandem-backup-${process.pid}.tmp`);
       rmSync(temporary, { force: true });
       sqlite.prepare("VACUUM INTO ?").run(temporary);
       renameSync(temporary, target);
@@ -50192,9 +51654,9 @@ async function openDatabase(path, restoreFrom, options = {}) {
 
 // ../server/src/vault/vault.ts
 import { EventEmitter } from "node:events";
-import { existsSync as existsSync7 } from "node:fs";
-import { mkdir as mkdir3, readdir as readdir3, readFile as readFile3, rename as rename2, rm as rm2, stat as stat4 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { existsSync as existsSync9 } from "node:fs";
+import { mkdir as mkdir5, readdir as readdir4, readFile as readFile5, rename as rename3, rm as rm3, stat as stat4 } from "node:fs/promises";
+import { join as join10 } from "node:path";
 
 // ../../node_modules/.pnpm/nanoid@6.0.2/node_modules/nanoid/url-alphabet/index.js
 var urlAlphabet = "57X6y3wQZNzYjJB2L_10pxbackgroundhimselfUTF-8DEMOGRAPHICSVqvt4KW9";
@@ -50209,10 +51671,10 @@ function fillRandom(buffer) {
     from = to;
   }
 }
-function random(bytes) {
-  bytes |= 0;
-  if (bytes < 0) throw new RangeError("Wrong ID size");
-  let buffer = Buffer.allocUnsafe(bytes);
+function random(bytes2) {
+  bytes2 |= 0;
+  if (bytes2 < 0) throw new RangeError("Wrong ID size");
+  let buffer = Buffer.allocUnsafe(bytes2);
   fillRandom(buffer);
   return buffer;
 }
@@ -50224,10 +51686,10 @@ function customRandom(alphabet, defaultSize, getRandom) {
       if (!size) return "";
       let id = "";
       while (true) {
-        let bytes = getRandom(size);
+        let bytes2 = getRandom(size);
         let i = size |= 0;
         while (i--) {
-          id += alphabet[bytes[i] & mask];
+          id += alphabet[bytes2[i] & mask];
           if (id.length >= size) return id;
         }
       }
@@ -50238,11 +51700,11 @@ function customRandom(alphabet, defaultSize, getRandom) {
     let id = "";
     let step = Math.ceil(1.6 * 256 * size / safeByteCutoff);
     while (true) {
-      let bytes = getRandom(step);
+      let bytes2 = getRandom(step);
       let i = step;
       while (i--) {
-        if (bytes[i] < safeByteCutoff) {
-          id += alphabet[bytes[i] % alphabet.length];
+        if (bytes2[i] < safeByteCutoff) {
+          id += alphabet[bytes2[i] % alphabet.length];
           if (id.length >= size) return id;
         }
       }
@@ -50281,14 +51743,14 @@ function customAlphabet(alphabet, defaultSize = 21) {
           buffer[i] = charCodes[buffer[i] & mask];
         }
       } else {
-        let randomBytes = Buffer.allocUnsafe(
+        let randomBytes3 = Buffer.allocUnsafe(
           Math.ceil(1.6 * (mask + 1) * target / alphabetLen)
         );
         let accepted = 0;
         while (accepted < target) {
-          fillRandom(randomBytes);
-          for (let i = 0; i < randomBytes.length; i++) {
-            let index2 = randomBytes[i] & mask;
+          fillRandom(randomBytes3);
+          for (let i = 0; i < randomBytes3.length; i++) {
+            let index2 = randomBytes3[i] & mask;
             if (index2 < alphabetLen) {
               buffer[accepted++] = charCodes[index2];
               if (accepted === target) break;
@@ -54427,7 +55889,7 @@ var DOW_MAP = {
   FR: Time.FRIDAY,
   SA: Time.SATURDAY
 };
-var REVERSE_DOW_MAP = Object.fromEntries(Object.entries(DOW_MAP).map((entry) => entry.reverse()));
+var REVERSE_DOW_MAP = Object.fromEntries(Object.entries(DOW_MAP).map((entry2) => entry2.reverse()));
 var ALLOWED_FREQ = [
   "SECONDLY",
   "MINUTELY",
@@ -55459,12 +56921,12 @@ var vcardValues = extend2(commonValues, {
     _splitZone: function(aValue, isFromIcal) {
       let lastChar = aValue.length - 1;
       let signChar = aValue.length - (isFromIcal ? 5 : 6);
-      let sign = aValue[signChar];
+      let sign2 = aValue[signChar];
       let zone, value;
       if (aValue[lastChar] == "Z") {
         zone = aValue[lastChar];
         value = aValue.slice(0, Math.max(0, lastChar));
-      } else if (aValue.length > 6 && (sign == "-" || sign == "+")) {
+      } else if (aValue.length > 6 && (sign2 == "-" || sign2 == "+")) {
         zone = aValue.slice(signChar);
         value = aValue.slice(0, Math.max(0, signChar));
       } else {
@@ -57930,8 +59392,8 @@ var AgendaStore = class {
       undo.created.push(created);
       return { event: await this.get(created), undo };
     }
-    const skipped = next.repeat && !patch.date ? before.skipped : [];
-    await this.db.update(agendaEvents).set({ ...next, skipped: JSON.stringify(skipped), updatedAt: now }).where(eq(agendaEvents.id, id));
+    const skipped2 = next.repeat && !patch.date ? before.skipped : [];
+    await this.db.update(agendaEvents).set({ ...next, skipped: JSON.stringify(skipped2), updatedAt: now }).where(eq(agendaEvents.id, id));
     return { event: await this.get(id), undo };
   }
   /**
@@ -58100,8 +59562,8 @@ var AgendaStore = class {
     if (!record2) throw new NotFoundError("No such event");
     return record2;
   }
-  async setSkipped(id, skipped) {
-    await this.db.update(agendaEvents).set({ skipped: JSON.stringify([...new Set(skipped)].toSorted()), updatedAt: this.now() }).where(eq(agendaEvents.id, id));
+  async setSkipped(id, skipped2) {
+    await this.db.update(agendaEvents).set({ skipped: JSON.stringify([...new Set(skipped2)].toSorted()), updatedAt: this.now() }).where(eq(agendaEvents.id, id));
   }
   /** Moves the checks of an event's days (those `which` keeps) to another event. */
   async moveChecks(from, to, which, date5) {
@@ -58750,8 +60212,8 @@ var SearchIndex = class {
   }
 };
 function matchesFilters(candidate, parsed) {
-  const tags2 = new Set(candidate.tags.map(foldText));
-  if (!parsed.tags.every((tag) => tags2.has(foldText(tag)))) return false;
+  const tags3 = new Set(candidate.tags.map(foldText));
+  if (!parsed.tags.every((tag) => tags3.has(foldText(tag)))) return false;
   const path = foldText(candidate.path);
   return parsed.folders.every((folder) => {
     const prefix = foldText(folder);
@@ -59382,9 +60844,9 @@ function checkColumns(input2, before) {
 function checkFilters(filters, columns, strict) {
   const known = new Set(columns.map((column) => column.id));
   return filters.filter((filter) => {
-    const ok = known.has(filter.column) && FILTER_OPERATORS.includes(filter.operator);
-    if (!ok && strict) throw new ValidationError("filters: no such column or operator");
-    return ok;
+    const ok2 = known.has(filter.column) && FILTER_OPERATORS.includes(filter.operator);
+    if (!ok2 && strict) throw new ValidationError("filters: no such column or operator");
+    return ok2;
   });
 }
 function checkCells(cells2, columns, current) {
@@ -59420,29 +60882,29 @@ function distinctTexts(database, column, split) {
 }
 
 // ../server/src/vault/files.ts
-import { createHash } from "node:crypto";
-import { existsSync as existsSync6 } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir2, rename, rm, stat as stat3, writeFile } from "node:fs/promises";
-import { basename as basename3, dirname as dirname3, join as join6 } from "node:path";
+import { createHash as createHash5 } from "node:crypto";
+import { existsSync as existsSync8 } from "node:fs";
+import { mkdir as mkdir4, readdir as readdir3, rename as rename2, rm as rm2, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
+import { basename as basename4, dirname as dirname5, join as join9 } from "node:path";
 function hashContent(content) {
-  return createHash("sha1").update(content).digest("hex");
+  return createHash5("sha1").update(content).digest("hex");
 }
 async function atomicWrite(path, content) {
-  await mkdir2(dirname3(path), { recursive: true });
-  const temporary = join6(dirname3(path), `.${basename3(path)}.${process.pid}.tandem-tmp`);
-  await writeFile(temporary, content);
-  await rename(temporary, path);
+  await mkdir4(dirname5(path), { recursive: true });
+  const temporary = join9(dirname5(path), `.${basename4(path)}.${process.pid}.tandem-tmp`);
+  await writeFile3(temporary, content);
+  await rename2(temporary, path);
 }
 async function moveIfExists(from, to) {
-  if (!existsSync6(from)) return false;
-  await mkdir2(dirname3(to), { recursive: true });
-  await rename(from, to);
+  if (!existsSync8(from)) return false;
+  await mkdir4(dirname5(to), { recursive: true });
+  await rename2(from, to);
   return true;
 }
 async function removeIfEmpty(path) {
   try {
-    const entries = (await readdir2(path)).filter((name) => name !== ".DS_Store");
-    if (entries.length === 0) await rm(path, { recursive: true, force: true });
+    const entries = (await readdir3(path)).filter((name) => name !== ".DS_Store");
+    if (entries.length === 0) await rm2(path, { recursive: true, force: true });
   } catch {
   }
 }
@@ -59460,27 +60922,27 @@ function isIgnoredName(name) {
 async function scanTree(root) {
   const pages = /* @__PURE__ */ new Map();
   const dirs = /* @__PURE__ */ new Set();
-  async function walk(relative4) {
+  async function walk2(relative6) {
     let entries;
     try {
-      entries = await readdir2(join6(root, relative4), { withFileTypes: true });
+      entries = await readdir3(join9(root, relative6), { withFileTypes: true });
     } catch {
       return;
     }
-    for (const entry of entries) {
-      if (isIgnoredName(entry.name)) continue;
-      const path = relative4 ? `${relative4}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        if (entry.name.endsWith(".assets")) continue;
+    for (const entry2 of entries) {
+      if (isIgnoredName(entry2.name)) continue;
+      const path = relative6 ? `${relative6}/${entry2.name}` : entry2.name;
+      if (entry2.isDirectory()) {
+        if (entry2.name.endsWith(".assets")) continue;
         dirs.add(path);
-        await walk(path);
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
-        const info = await statFile(join6(root, path));
+        await walk2(path);
+      } else if (entry2.isFile() && entry2.name.toLowerCase().endsWith(".md")) {
+        const info = await statFile(join9(root, path));
         if (info) pages.set(path, { path, ...info });
       }
     }
   }
-  await walk("");
+  await walk2("");
   return { pages, dirs };
 }
 function uniqueName(base, extension, taken) {
@@ -59537,7 +60999,7 @@ var Vault = class {
   sqlite;
   constructor(options) {
     this.dataDir = options.dataDir;
-    this.metaDir = join7(options.dataDir, ".tandem");
+    this.metaDir = join10(options.dataDir, ".tandem");
     this.db = options.database.db;
     this.search = new SearchIndex(options.database.sqlite);
     this.now = options.now ?? Date.now;
@@ -59571,7 +61033,7 @@ var Vault = class {
           lastAuthor: row.lastAuthor
         };
       }
-      const content = await readFile3(this.abs(row.path), "utf8").catch(() => null);
+      const content = await readFile5(this.abs(row.path), "utf8").catch(() => null);
       if (content === null)
         throw new NotFoundError(`The file of "${titleFromPath(row.path)}" is missing`);
       if (hashContent(content) !== row.hash) {
@@ -59637,7 +61099,7 @@ var Vault = class {
     })).filter((note) => note.todos.length).toSorted((a, b) => a.title.localeCompare(b.title));
   }
   async listTags() {
-    const rows = await this.db.select({ tag: tags.tag }).from(tags);
+    const rows = await this.db.select({ tag: tags2.tag }).from(tags2);
     const counts = /* @__PURE__ */ new Map();
     for (const { tag } of rows) counts.set(tag, (counts.get(tag) ?? 0) + 1);
     return [...counts].map(([tag, count2]) => ({ tag, count: count2 })).toSorted((a, b) => a.tag.localeCompare(b.tag));
@@ -59646,7 +61108,7 @@ var Vault = class {
     const rows = await this.allRows();
     const pages = new Map(rows.filter((row) => row.kind === "page").map((row) => [row.id, row]));
     const owners = ownersByDir(rows);
-    const tagRows = await this.db.select().from(tags);
+    const tagRows = await this.db.select().from(tags2);
     const tagsById = /* @__PURE__ */ new Map();
     for (const { nodeId, tag } of tagRows)
       tagsById.set(nodeId, [...tagsById.get(nodeId) ?? [], tag]);
@@ -59719,7 +61181,7 @@ var Vault = class {
   async readVersion(versionId) {
     const row = await this.db.select().from(versions2).where(eq(versions2.id, versionId)).get();
     if (!row) throw new NotFoundError("Version not found");
-    const content = await readFile3(join7(this.metaDir, "history", row.file), "utf8");
+    const content = await readFile5(join10(this.metaDir, "history", row.file), "utf8");
     return {
       version: {
         id: row.id,
@@ -59745,12 +61207,12 @@ var Vault = class {
       byDir.set(dir, [...byDir.get(dir) ?? [], row]);
     }
     const ordered = [];
-    const walk = (row, depth) => {
+    const walk2 = (row, depth) => {
       ordered.push({ row, depth });
       const inside = row.kind === "page" ? childrenDirOf(row.path) : row.path;
-      for (const child of byDir.get(inside) ?? []) walk(child, depth + 1);
+      for (const child of byDir.get(inside) ?? []) walk2(child, depth + 1);
     };
-    walk(root, 0);
+    walk2(root, 0);
     const shown = ordered.slice(0, SUBTREE_MAX_PAGES);
     const pageIds = shown.filter(({ row }) => row.kind === "page").map(({ row }) => row.id);
     const contents = new Map(
@@ -59833,7 +61295,7 @@ var Vault = class {
       const dir = await this.dirOfParent(input2.parentId ?? null);
       const name = uniqueName(sanitizeTitle(input2.title), "", await this.takenNames(dir));
       const path = joinPath(dir, name);
-      await mkdir3(this.abs(path), { recursive: true });
+      await mkdir5(this.abs(path), { recursive: true });
       const now = this.now();
       const row = await this.insertFolder(path, now);
       this.changed({ type: "tree" });
@@ -59858,7 +61320,7 @@ var Vault = class {
       const owner = await this.rowByPath(CALENDAR_DIR) ?? await this.rowByPath(`${CALENDAR_DIR}.md`);
       const dir = owner ? owner.path.replace(/\.md$/, "") : CALENDAR_DIR;
       if (!owner) {
-        await mkdir3(this.abs(dir), { recursive: true });
+        await mkdir5(this.abs(dir), { recursive: true });
         await this.insertFolder(dir, this.now());
       }
       const created = await this.insertPage(dir, date5, "", author);
@@ -59895,8 +61357,8 @@ var Vault = class {
       const content = withoutAgenda(row.content ?? "");
       if (!isBlank(content) || row.pendingSnapshot || await this.hasChildren(row)) return false;
       const version3 = await this.db.select({ id: versions2.id }).from(versions2).where(eq(versions2.nodeId, id)).get();
-      if (version3 || existsSync7(this.abs(assetsDirOf(row.path)))) return false;
-      await rm2(this.abs(row.path), { force: true });
+      if (version3 || existsSync9(this.abs(assetsDirOf(row.path)))) return false;
+      await rm3(this.abs(row.path), { force: true });
       await this.db.delete(nodes).where(eq(nodes.id, id));
       this.search.remove(id);
       await this.databases.deleteForNodes([id]);
@@ -59904,7 +61366,7 @@ var Vault = class {
       const folder = await this.rowByPath(dir);
       if (folder?.kind === "folder" && !await this.hasChildren(folder)) {
         await removeIfEmpty(this.abs(dir));
-        if (!existsSync7(this.abs(dir))) await this.db.delete(nodes).where(eq(nodes.id, folder.id));
+        if (!existsSync9(this.abs(dir))) await this.db.delete(nodes).where(eq(nodes.id, folder.id));
       }
       this.changed({ type: "tree" });
       return true;
@@ -59918,7 +61380,7 @@ var Vault = class {
     return this.lock.run(async () => {
       let row = await this.requireRow(id);
       const folder = row.kind === "folder";
-      const onDisk = folder ? "" : await readFile3(this.abs(row.path), "utf8");
+      const onDisk = folder ? "" : await readFile5(this.abs(row.path), "utf8");
       const diskHash = hashContent(onDisk);
       if (!folder && diskHash !== row.hash)
         row = await this.saveInternal(row, onDisk, EXTERNAL, { write: false });
@@ -60007,19 +61469,19 @@ var Vault = class {
           await this.snapshot(await this.requireRow(page.id));
       }
       const trashId = nanoid3(12);
-      const trashRoot = join7(this.metaDir, "trash", trashId);
+      const trashRoot = join10(this.metaDir, "trash", trashId);
       const name = titleFromPath(row.path);
       if (row.kind === "page") {
-        await moveIfExists(this.abs(row.path), join7(trashRoot, `${name}.md`));
-        await moveIfExists(this.abs(childrenDirOf(row.path)), join7(trashRoot, name));
-        await moveIfExists(this.abs(assetsDirOf(row.path)), join7(trashRoot, `${name}.assets`));
+        await moveIfExists(this.abs(row.path), join10(trashRoot, `${name}.md`));
+        await moveIfExists(this.abs(childrenDirOf(row.path)), join10(trashRoot, name));
+        await moveIfExists(this.abs(assetsDirOf(row.path)), join10(trashRoot, `${name}.assets`));
       } else {
-        await moveIfExists(this.abs(row.path), join7(trashRoot, name));
+        await moveIfExists(this.abs(row.path), join10(trashRoot, name));
       }
       const ids = subtree.map((r) => r.id);
       const payload = {
         rows: await this.db.select().from(nodes).where(inArray(nodes.id, ids)),
-        tags: await this.db.select().from(tags).where(inArray(tags.nodeId, ids))
+        tags: await this.db.select().from(tags2).where(inArray(tags2.nodeId, ids))
       };
       await this.db.insert(trash).values({
         id: trashId,
@@ -60042,7 +61504,7 @@ var Vault = class {
       const item = await this.db.select().from(trash).where(eq(trash.id, trashId)).get();
       if (!item) throw new NotFoundError("Not in the trash");
       const payload = JSON.parse(item.payload);
-      const trashRoot = join7(this.metaDir, "trash", trashId);
+      const trashRoot = join10(this.metaDir, "trash", trashId);
       const dir = dirnameOf(item.originalPath);
       const name = item.title;
       const taken = await this.takenNames(dir);
@@ -60050,11 +61512,11 @@ var Vault = class {
       const oldBase = item.kind === "page" ? childrenDirOf(item.originalPath) : item.originalPath;
       const newBase = joinPath(dir, finalName);
       if (item.kind === "page") {
-        await moveIfExists(join7(trashRoot, `${name}.md`), this.abs(`${newBase}.md`));
-        await moveIfExists(join7(trashRoot, name), this.abs(newBase));
-        await moveIfExists(join7(trashRoot, `${name}.assets`), this.abs(`${newBase}.assets`));
+        await moveIfExists(join10(trashRoot, `${name}.md`), this.abs(`${newBase}.md`));
+        await moveIfExists(join10(trashRoot, name), this.abs(newBase));
+        await moveIfExists(join10(trashRoot, `${name}.assets`), this.abs(`${newBase}.assets`));
       } else {
-        await moveIfExists(join7(trashRoot, name), this.abs(newBase));
+        await moveIfExists(join10(trashRoot, name), this.abs(newBase));
       }
       const rewrite = (path) => path === item.originalPath ? item.kind === "page" ? `${newBase}.md` : newBase : path.startsWith(`${oldBase}/`) ? newBase + path.slice(oldBase.length) : path;
       for (const saved of payload.rows) {
@@ -60062,9 +61524,9 @@ var Vault = class {
         await this.db.insert(nodes).values(restored);
         if (restored.kind === "page") await this.indexPage(restored);
       }
-      if (payload.tags.length) await this.db.insert(tags).values(payload.tags);
+      if (payload.tags.length) await this.db.insert(tags2).values(payload.tags);
       await this.db.delete(trash).where(eq(trash.id, trashId));
-      await rm2(trashRoot, { recursive: true, force: true });
+      await rm3(trashRoot, { recursive: true, force: true });
       await this.reconcileInternal();
       this.changed({ type: "tree" });
       this.changed({ type: "trash" });
@@ -60254,7 +61716,7 @@ var Vault = class {
       const known = new Set((await this.bookmarks.list()).map((bookmark) => urlKey(bookmark.url)));
       const result = { noteId: "", bookmarks: 0, duplicates: 0, skipped: 0 };
       const sections = [];
-      const walk = async (folders, list) => {
+      const walk2 = async (folders, list) => {
         const section = { folders, ids: [] };
         sections.push(section);
         for (const node2 of list.filter((item) => !item.children)) {
@@ -60276,10 +61738,10 @@ var Vault = class {
           result.bookmarks++;
         }
         for (const node2 of list.filter((item) => item.children)) {
-          await walk([...folders, node2.title.trim() || "Untitled folder"], node2.children);
+          await walk2([...folders, node2.title.trim() || "Untitled folder"], node2.children);
         }
       };
-      await walk([], tree);
+      await walk2([], tree);
       const inbox = await this.inboxRowOrNew(author);
       result.noteId = inbox.id;
       const markdown = cardsMarkdown(sections);
@@ -60317,7 +61779,7 @@ var Vault = class {
   }
   /** The file of a bookmark's favicon. */
   async bookmarkIconFile(id) {
-    return join7(this.metaDir, "icons", await this.bookmarks.iconFile(id));
+    return join10(this.metaDir, "icons", await this.bookmarks.iconFile(id));
   }
   /**
    * The bookmarks as a browser's bookmarks file (bookmark-export.ts): the pages are its folders,
@@ -60357,7 +61819,7 @@ var Vault = class {
     for (const id of all.keys()) {
       const file2 = files.get(id);
       if (!file2) continue;
-      const data = await readFile3(join7(this.metaDir, "icons", file2)).catch(() => null);
+      const data = await readFile5(join10(this.metaDir, "icons", file2)).catch(() => null);
       if (!data || data.byteLength > EXPORT_ICON_MAX_BYTES) continue;
       const png = data.subarray(0, 4).equals(Buffer.from([137, 80, 78, 71]));
       const type = png ? "image/png" : types[file2.split(".").pop() ?? ""];
@@ -60388,7 +61850,7 @@ var Vault = class {
       const existing = new Set((await this.bookmarks.list()).map((bookmark) => bookmark.id));
       const author = "tandem";
       const result = { folders: 0, pages: 0, unsorted: 0 };
-      const walk = async (parentId, nodeId) => {
+      const walk2 = async (parentId, nodeId) => {
         const children = rows.filter((row) => row.parentId === parentId);
         const ids = children.filter((row) => row.kind === "bookmark" && existing.has(row.id) && !shown.has(row.id)).map((row) => row.id);
         if (ids.length) {
@@ -60407,10 +61869,10 @@ var Vault = class {
         for (const folder of children.filter((row) => row.kind === "folder")) {
           const node2 = await this.legacyFolderNode(folder, nodeId);
           result.folders++;
-          await walk(folder.id, node2.id);
+          await walk2(folder.id, node2.id);
         }
       };
-      await walk(null, null);
+      await walk2(null, null);
       this.sqlite.exec("drop table bookmark_tree_legacy");
       this.changed({ type: "tree" });
       return result;
@@ -60538,16 +62000,16 @@ ${rest2}` : `${block}
     let row = await this.rowByPath(joinPath(dir, name)) ?? await this.rowByPath(joinPath(dir, `${name}.md`));
     if (!row) {
       const path = joinPath(dir, name);
-      await mkdir3(this.abs(path), { recursive: true });
+      await mkdir5(this.abs(path), { recursive: true });
       row = await this.insertFolder(path, this.now());
     }
     const icon = folder.icon;
-    const old = icon?.startsWith("image:") ? join7(this.metaDir, "icons", icon.slice(6)) : null;
+    const old = icon?.startsWith("image:") ? join10(this.metaDir, "icons", icon.slice(6)) : null;
     if (icon && !row.icon) {
       let value = icon.startsWith("emoji:") ? icon : null;
-      if (old && existsSync7(old)) {
+      if (old && existsSync9(old)) {
         const file2 = `${row.id}-${this.now()}.${old.split(".").pop()}`;
-        await atomicWrite(join7(this.metaDir, "icons", file2), await readFile3(old));
+        await atomicWrite(join10(this.metaDir, "icons", file2), await readFile5(old));
         value = `image:${file2}`;
       }
       if (value) {
@@ -60555,7 +62017,7 @@ ${rest2}` : `${block}
         row = { ...row, icon: value };
       }
     }
-    if (old) await rm2(old, { force: true });
+    if (old) await rm3(old, { force: true });
     return row;
   }
   /** Appends Markdown at the end of a page, as a new block (under the lock). */
@@ -60569,7 +62031,7 @@ ${rest2}` : `${block}
   async writeBookmarkIcon(id, data, extension) {
     await this.removeBookmarkIconFiles(id);
     const file2 = `${BOOKMARK_ICON_PREFIX}${id}-${this.now()}.${extension}`;
-    await atomicWrite(join7(this.metaDir, "icons", file2), data);
+    await atomicWrite(join10(this.metaDir, "icons", file2), data);
     await this.bookmarks.setIcon(id, file2);
   }
   async removeBookmarkIconFiles(id) {
@@ -60609,11 +62071,11 @@ ${rest2}` : `${block}
     return this.lock.run(async () => {
       const row = await this.writablePage(id, EXTERNAL);
       const dir = assetsDirOf(row.path);
-      await mkdir3(this.abs(dir), { recursive: true });
+      await mkdir5(this.abs(dir), { recursive: true });
       const dot = fileName.lastIndexOf(".");
       const base = sanitizeTitle(dot > 0 ? fileName.slice(0, dot) : fileName);
       const extension = dot > 0 ? `.${fileName.slice(dot + 1).replace(/[^a-zA-Z0-9]/g, "").toLowerCase()}` : "";
-      const existing = new Set((await readdir3(this.abs(dir))).map((n) => n.toLowerCase()));
+      const existing = new Set((await readdir4(this.abs(dir))).map((n) => n.toLowerCase()));
       const name = uniqueName(base, extension === "." ? "" : extension, existing);
       await atomicWrite(this.abs(joinPath(dir, name)), data);
       await this.indexPage(row);
@@ -60635,8 +62097,8 @@ ${rest2}` : `${block}
       const path = joinPath(dir, name);
       const info = row.kind === "page" ? await stat4(this.abs(path)).catch(() => null) : null;
       if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`);
-      await rm2(this.abs(path));
-      if (!(await readdir3(this.abs(dir))).length) await rm2(this.abs(dir), { recursive: true });
+      await rm3(this.abs(path));
+      if (!(await readdir4(this.abs(dir))).length) await rm3(this.abs(dir), { recursive: true });
       await this.indexPage(row);
       this.dirty = true;
       this.changed({
@@ -60682,7 +62144,7 @@ ${rest2}` : `${block}
       const row = await this.requireRow(id);
       await this.removeIconFiles(id);
       const file2 = `${id}-${this.now()}.${extension}`;
-      await atomicWrite(join7(this.metaDir, "icons", file2), data);
+      await atomicWrite(join10(this.metaDir, "icons", file2), data);
       await this.db.update(nodes).set({ icon: `image:${file2}` }).where(eq(nodes.id, id));
       this.changed({ type: "tree" });
       return this.nodeOf({ ...row, icon: `image:${file2}` });
@@ -60702,7 +62164,7 @@ ${rest2}` : `${block}
   async iconFile(id) {
     const row = await this.requireRow(id);
     if (!row.icon?.startsWith("image:")) throw new NotFoundError("No image icon");
-    return join7(this.metaDir, "icons", row.icon.slice(6));
+    return join10(this.metaDir, "icons", row.icon.slice(6));
   }
   // --- Background work -----------------------------------------------------------------------
   /**
@@ -60762,7 +62224,7 @@ ${rest2}` : `${block}
         else kept.add(key);
       }
       for (const row of removed) {
-        await rm2(join7(this.metaDir, "history", row.file), { force: true });
+        await rm3(join10(this.metaDir, "history", row.file), { force: true });
         await this.db.delete(versions2).where(eq(versions2.id, row.id));
       }
       if (removed.length) this.dirty = true;
@@ -60771,7 +62233,7 @@ ${rest2}` : `${block}
   }
   // --- Internals -----------------------------------------------------------------------------
   abs(path) {
-    return join7(this.dataDir, path);
+    return join10(this.dataDir, path);
   }
   changed(event) {
     this.dirty = true;
@@ -60794,7 +62256,7 @@ ${rest2}` : `${block}
   /** The page row, after taking any external edit of its file into account. */
   async freshPage(id) {
     const row = await this.requirePage(id);
-    const onDisk = await readFile3(this.abs(row.path), "utf8");
+    const onDisk = await readFile5(this.abs(row.path), "utf8");
     if (hashContent(onDisk) === row.hash) return row;
     return this.saveInternal(row, onDisk, EXTERNAL, { write: false });
   }
@@ -60842,7 +62304,7 @@ ${rest2}` : `${block}
    */
   async pageToFolder(row, author) {
     if (row.pendingSnapshot) await this.snapshot(row);
-    await rm2(this.abs(row.path), { force: true });
+    await rm3(this.abs(row.path), { force: true });
     const now = this.now();
     await this.db.update(nodes).set({
       kind: "folder",
@@ -60868,7 +62330,7 @@ ${rest2}` : `${block}
     return toTreeNode(row, ownersByDir(await this.allRows()));
   }
   async tagsOf(id) {
-    const rows = await this.db.select({ tag: tags.tag }).from(tags).where(eq(tags.nodeId, id)).orderBy(asc(tags.tag));
+    const rows = await this.db.select({ tag: tags2.tag }).from(tags2).where(eq(tags2.nodeId, id)).orderBy(asc(tags2.tag));
     return rows.map((row) => row.tag);
   }
   async writeTags(id, list) {
@@ -60877,8 +62339,8 @@ ${rest2}` : `${block}
         list.map((tag) => tag.trim().replace(/^#/, "").replace(/\s+/g, "-")).filter(Boolean)
       )
     ];
-    await this.db.delete(tags).where(eq(tags.nodeId, id));
-    if (clean2.length) await this.db.insert(tags).values(clean2.map((tag) => ({ nodeId: id, tag })));
+    await this.db.delete(tags2).where(eq(tags2.nodeId, id));
+    if (clean2.length) await this.db.insert(tags2).values(clean2.map((tag) => ({ nodeId: id, tag })));
     this.dirty = true;
   }
   /** The folder (relative path) where children of `parentId` live. */
@@ -60891,7 +62353,7 @@ ${rest2}` : `${block}
   async takenNames(dir) {
     const names = /* @__PURE__ */ new Set();
     try {
-      for (const name of await readdir3(this.abs(dir))) {
+      for (const name of await readdir4(this.abs(dir))) {
         if (isIgnoredName(name)) continue;
         names.add(name.replace(/\.(md|assets)$/i, "").toLowerCase());
       }
@@ -61013,9 +62475,9 @@ ${rest2}` : `${block}
     if (content !== "" && latest?.hash !== hash2) {
       const createdAt = row.lastSaveAt ?? this.now();
       const id = nanoid3(12);
-      const stamp = new Date(createdAt).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-      const file2 = `${row.id}/${stamp}-${id}.md`;
-      await atomicWrite(join7(this.metaDir, "history", file2), content);
+      const stamp2 = new Date(createdAt).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+      const file2 = `${row.id}/${stamp2}-${id}.md`;
+      await atomicWrite(join10(this.metaDir, "history", file2), content);
       await this.db.insert(versions2).values({
         id,
         nodeId: row.id,
@@ -61052,13 +62514,13 @@ ${rest2}` : `${block}
     const dir = this.abs(assetsDirOf(row.path));
     let names;
     try {
-      names = (await readdir3(dir)).filter((name) => !isIgnoredName(name));
+      names = (await readdir4(dir)).filter((name) => !isIgnoredName(name));
     } catch {
       return [];
     }
     const result = [];
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
-      const info = await stat4(join7(dir, name)).catch(() => null);
+      const info = await stat4(join10(dir, name)).catch(() => null);
       if (info?.isFile()) result.push(toAttachment(row.path, name, info.size));
     }
     return result;
@@ -61083,10 +62545,10 @@ ${rest2}` : `${block}
       [`${oldBase}.assets`, `${newBase}.assets`]
     ] : [[oldBase, newBase]];
     for (const [from, to] of moves) {
-      if (caseOnly && existsSync7(this.abs(from))) {
+      if (caseOnly && existsSync9(this.abs(from))) {
         const temporary = `${to}.${nanoid3(6)}.tandem-tmp`;
-        await rename2(this.abs(from), this.abs(temporary));
-        await rename2(this.abs(temporary), this.abs(to));
+        await rename3(this.abs(from), this.abs(temporary));
+        await rename3(this.abs(temporary), this.abs(to));
       } else {
         await moveIfExists(this.abs(from), this.abs(to));
       }
@@ -61137,19 +62599,19 @@ ${rest2}` : `${block}
     if (owner) await removeIfEmpty(this.abs(dir));
   }
   async removeIconFiles(id) {
-    const dir = join7(this.metaDir, "icons");
-    const files = await readdir3(dir).catch(() => []);
+    const dir = join10(this.metaDir, "icons");
+    const files = await readdir4(dir).catch(() => []);
     for (const file2 of files) {
-      if (file2.startsWith(`${id}-`)) await rm2(join7(dir, file2), { force: true });
+      if (file2.startsWith(`${id}-`)) await rm3(join10(dir, file2), { force: true });
     }
   }
   async deleteTrashItem(trashId) {
     const item = await this.db.select().from(trash).where(eq(trash.id, trashId)).get();
     if (!item) throw new NotFoundError("Not in the trash");
     const payload = JSON.parse(item.payload);
-    await rm2(join7(this.metaDir, "trash", trashId), { recursive: true, force: true });
+    await rm3(join10(this.metaDir, "trash", trashId), { recursive: true, force: true });
     for (const row of payload.rows) {
-      await rm2(join7(this.metaDir, "history", row.id), { recursive: true, force: true });
+      await rm3(join10(this.metaDir, "history", row.id), { recursive: true, force: true });
       await this.removeIconFiles(row.id);
       await this.db.delete(versions2).where(eq(versions2.nodeId, row.id));
     }
@@ -61176,7 +62638,7 @@ ${rest2}` : `${block}
     const known = new Set(rows.map((row) => row.path));
     for (const page of scan.pages.values()) {
       if (known.has(page.path)) continue;
-      const content = await readFile3(this.abs(page.path), "utf8").catch(() => null);
+      const content = await readFile5(this.abs(page.path), "utf8").catch(() => null);
       if (content === null) continue;
       const hash2 = hashContent(content);
       const title = titleFromPath(page.path);
@@ -61218,7 +62680,7 @@ ${rest2}` : `${block}
       if (row.kind !== "page") continue;
       const info = scan.pages.get(row.path);
       if (!info || info.mtime === row.mtime && info.size === row.size) continue;
-      const content = await readFile3(this.abs(row.path), "utf8").catch(() => null);
+      const content = await readFile5(this.abs(row.path), "utf8").catch(() => null);
       if (content === null) continue;
       if (hashContent(content) !== row.hash) {
         await this.saveInternal(await this.requireRow(row.id), content, EXTERNAL, { write: false });
@@ -61313,18 +62775,18 @@ function rewriteAssetLinks(content, oldTitle, newTitle) {
 }
 
 // ../server/src/watcher.ts
-import { relative as relative3, sep } from "node:path";
+import { relative as relative5, sep as sep3 } from "node:path";
 
 // ../../node_modules/.pnpm/chokidar@5.0.0/node_modules/chokidar/index.js
 import { EventEmitter as EventEmitter2 } from "node:events";
 import { stat as statcb, Stats } from "node:fs";
-import { readdir as readdir5, stat as stat7 } from "node:fs/promises";
+import { readdir as readdir6, stat as stat7 } from "node:fs/promises";
 import * as sp2 from "node:path";
 
 // ../../node_modules/.pnpm/readdirp@5.1.1/node_modules/readdirp/index.js
-import { lstat, readdir as readdir4, realpath, stat as stat5 } from "node:fs/promises";
+import { lstat, readdir as readdir5, realpath, stat as stat5 } from "node:fs/promises";
 import { join as pjoin, resolve as presolve, sep as psep } from "node:path";
-import { Readable as Readable4 } from "node:stream";
+import { Readable as Readable6 } from "node:stream";
 var EntryTypes = {
   FILE_TYPE: "files",
   DIR_TYPE: "directories",
@@ -61372,15 +62834,15 @@ var normalizeFilter = (filter) => {
     return filter;
   if (typeof filter === "string") {
     const fl = filter.trim();
-    return (entry) => entry.basename === fl;
+    return (entry2) => entry2.basename === fl;
   }
   if (Array.isArray(filter)) {
     const trItems = filter.map((item) => item.trim());
-    return (entry) => trItems.some((f) => entry.basename === f);
+    return (entry2) => trItems.some((f) => entry2.basename === f);
   }
   return emptyFn;
 };
-var ReaddirpStream = class extends Readable4 {
+var ReaddirpStream = class extends Readable6 {
   /**
    * Directories discovered but not yet emitted from. Listings are read
    * lazily (on pop, plus one prefetch) instead of eagerly on discovery:
@@ -61445,25 +62907,25 @@ var ReaddirpStream = class extends Readable4 {
           const { path, depth } = par;
           const slice = fil.splice(0, batch).map((dirent) => this._formatEntry(dirent, path));
           const awaited = this._isDirent ? slice : await Promise.all(slice);
-          for (const entry of awaited) {
-            if (!entry)
+          for (const entry2 of awaited) {
+            if (!entry2)
               continue;
             if (this.destroyed)
               return;
-            let entryType = this._getEntryType(entry);
+            let entryType = this._getEntryType(entry2);
             if (typeof entryType !== "string")
               entryType = await entryType;
-            if (entryType === "directory" && this._directoryFilter(entry)) {
+            if (entryType === "directory" && this._directoryFilter(entry2)) {
               if (depth <= this._maxDepth) {
-                this.parents.push({ path: entry.fullPath, depth: depth + 1 });
+                this.parents.push({ path: entry2.fullPath, depth: depth + 1 });
               }
               if (this._wantsDir) {
-                this.push(entry);
+                this.push(entry2);
                 batch--;
               }
-            } else if ((entryType === "file" || this._includeAsFile(entry)) && this._fileFilter(entry)) {
+            } else if ((entryType === "file" || this._includeAsFile(entry2)) && this._fileFilter(entry2)) {
               if (this._wantsFile) {
-                this.push(entry);
+                this.push(entry2);
                 batch--;
               }
             }
@@ -61505,7 +62967,7 @@ var ReaddirpStream = class extends Readable4 {
   async _exploreDir(path, depth) {
     let files;
     try {
-      files = await readdir4(path, this._rdOptions);
+      files = await readdir5(path, this._rdOptions);
     } catch (error62) {
       this._onError(error62);
     }
@@ -61513,16 +62975,16 @@ var ReaddirpStream = class extends Readable4 {
   }
   // Synchronous in dirent mode; returns a promise only when stats are needed.
   _formatEntry(dirent, path) {
-    const basename6 = this._isDirent ? dirent.name : dirent;
-    const fullPath = pjoin(path, basename6);
-    const entry = { path: fullPath.slice(this._relStart), fullPath, basename: basename6 };
+    const basename7 = this._isDirent ? dirent.name : dirent;
+    const fullPath = pjoin(path, basename7);
+    const entry2 = { path: fullPath.slice(this._relStart), fullPath, basename: basename7 };
     if (this._isDirent) {
-      entry.dirent = dirent;
-      return entry;
+      entry2.dirent = dirent;
+      return entry2;
     }
     return this._stat(fullPath).then((stats) => {
-      entry.stats = stats;
-      return entry;
+      entry2.stats = stats;
+      return entry2;
     }, (err) => {
       this._onError(err);
       return void 0;
@@ -61537,21 +62999,21 @@ var ReaddirpStream = class extends Readable4 {
   }
   // Synchronous for regular files and directories; returns a promise only for
   // symlinks, which need realpath() to be classified.
-  _getEntryType(entry) {
-    if (!entry || !(this._statsProp in entry)) {
+  _getEntryType(entry2) {
+    if (!entry2 || !(this._statsProp in entry2)) {
       return "";
     }
-    const stats = entry[this._statsProp];
+    const stats = entry2[this._statsProp];
     if (stats.isFile())
       return "file";
     if (stats.isDirectory())
       return "directory";
     if (stats.isSymbolicLink())
-      return this._getSymlinkEntryType(entry);
+      return this._getSymlinkEntryType(entry2);
     return "";
   }
-  async _getSymlinkEntryType(entry) {
-    const full = entry.fullPath;
+  async _getSymlinkEntryType(entry2) {
+    const full = entry2.fullPath;
     try {
       const entryRealPath = await realpath(full);
       const entryRealPathStats = await lstat(entryRealPath);
@@ -61573,8 +63035,8 @@ var ReaddirpStream = class extends Readable4 {
     }
     return "";
   }
-  _includeAsFile(entry) {
-    const stats = entry && entry[this._statsProp];
+  _includeAsFile(entry2) {
+    const stats = entry2 && entry2[this._statsProp];
     return stats && this._wantsEverything && !stats.isDirectory();
   }
 };
@@ -62067,9 +63529,9 @@ var NodeFsHandler = class {
   _watchWithNodeFs(path, listener) {
     const opts = this.fsw.options;
     const directory = sp.dirname(path);
-    const basename6 = sp.basename(path);
+    const basename7 = sp.basename(path);
     const parent = this.fsw._getWatchedDir(directory);
-    parent.add(basename6);
+    parent.add(basename7);
     const absolutePath = sp.resolve(path);
     const options = {
       persistent: opts.persistent
@@ -62079,7 +63541,7 @@ var NodeFsHandler = class {
     let closer;
     if (opts.usePolling) {
       const enableBin = opts.interval !== opts.binaryInterval;
-      options.interval = enableBin && isBinaryPath(basename6) ? opts.binaryInterval : opts.interval;
+      options.interval = enableBin && isBinaryPath(basename7) ? opts.binaryInterval : opts.interval;
       closer = setFsWatchFileListener(path, absolutePath, options, {
         listener,
         rawEmitter: this.fsw._emitRaw
@@ -62101,11 +63563,11 @@ var NodeFsHandler = class {
     if (this.fsw.closed) {
       return;
     }
-    const dirname8 = sp.dirname(file2);
-    const basename6 = sp.basename(file2);
-    const parent = this.fsw._getWatchedDir(dirname8);
+    const dirname10 = sp.dirname(file2);
+    const basename7 = sp.basename(file2);
+    const parent = this.fsw._getWatchedDir(dirname10);
     let prevStats = stats;
-    if (parent.has(basename6))
+    if (parent.has(basename7))
       return;
     const listener = async (path, newStats) => {
       if (!this.fsw._throttle(THROTTLE_MODE_WATCH, file2, 5))
@@ -62130,9 +63592,9 @@ var NodeFsHandler = class {
             prevStats = newStats2;
           }
         } catch (error62) {
-          this.fsw._remove(dirname8, basename6);
+          this.fsw._remove(dirname10, basename7);
         }
-      } else if (parent.has(basename6)) {
+      } else if (parent.has(basename7)) {
         const at = newStats.atimeMs;
         const mt = newStats.mtimeMs;
         if (!at || at <= mt || mt !== prevStats.mtimeMs) {
@@ -62157,11 +63619,11 @@ var NodeFsHandler = class {
    * @param item basename of this item
    * @returns true if no more processing is needed for this entry.
    */
-  async _handleSymlink(entry, directory, path, item) {
+  async _handleSymlink(entry2, directory, path, item) {
     if (this.fsw.closed) {
       return;
     }
-    const full = entry.fullPath;
+    const full = entry2.fullPath;
     const dir = this.fsw._getWatchedDir(directory);
     if (!this.fsw.options.followSymlinks) {
       this.fsw._incrReadyCount();
@@ -62177,12 +63639,12 @@ var NodeFsHandler = class {
       if (dir.has(item)) {
         if (this.fsw._symlinkPaths.get(full) !== linkPath) {
           this.fsw._symlinkPaths.set(full, linkPath);
-          this.fsw._emit(EV.CHANGE, path, entry.stats);
+          this.fsw._emit(EV.CHANGE, path, entry2.stats);
         }
       } else {
         dir.add(item);
         this.fsw._symlinkPaths.set(full, linkPath);
-        this.fsw._emit(EV.ADD, path, entry.stats);
+        this.fsw._emit(EV.ADD, path, entry2.stats);
       }
       this.fsw._emitReady();
       return true;
@@ -62201,20 +63663,20 @@ var NodeFsHandler = class {
     const previous = this.fsw._getWatchedDir(wh.path);
     const current = /* @__PURE__ */ new Set();
     let stream2 = this.fsw._readdirp(directory, {
-      fileFilter: (entry) => wh.filterPath(entry),
-      directoryFilter: (entry) => wh.filterDir(entry)
+      fileFilter: (entry2) => wh.filterPath(entry2),
+      directoryFilter: (entry2) => wh.filterDir(entry2)
     });
     if (!stream2)
       return;
-    stream2.on(STR_DATA, async (entry) => {
+    stream2.on(STR_DATA, async (entry2) => {
       if (this.fsw.closed) {
         stream2 = void 0;
         return;
       }
-      const item = entry.path;
+      const item = entry2.path;
       let path = sp.join(directory, item);
       current.add(item);
-      if (entry.stats.isSymbolicLink() && await this._handleSymlink(entry, directory, path, item)) {
+      if (entry2.stats.isSymbolicLink() && await this._handleSymlink(entry2, directory, path, item)) {
         return;
       }
       if (this.fsw.closed) {
@@ -62301,8 +63763,8 @@ var NodeFsHandler = class {
     }
     const wh = this.fsw._getWatchHelpers(path);
     if (priorWh) {
-      wh.filterPath = (entry) => priorWh.filterPath(entry);
-      wh.filterDir = (entry) => priorWh.filterDir(entry);
+      wh.filterPath = (entry2) => priorWh.filterPath(entry2);
+      wh.filterDir = (entry2) => priorWh.filterDir(entry2);
     }
     try {
       const stats = await statMethods[wh.statMethod](wh.watchPath);
@@ -62380,11 +63842,11 @@ function createPattern(matcher) {
       if (matcher.path === string4)
         return true;
       if (matcher.recursive) {
-        const relative4 = sp2.relative(matcher.path, string4);
-        if (!relative4) {
+        const relative6 = sp2.relative(matcher.path, string4);
+        if (!relative6) {
           return false;
         }
-        return !relative4.startsWith("..") && !sp2.isAbsolute(relative4);
+        return !relative6.startsWith("..") && !sp2.isAbsolute(relative6);
       }
       return false;
     };
@@ -62486,7 +63948,7 @@ var DirEntry = class {
       return;
     const dir = this.path;
     try {
-      await readdir5(dir);
+      await readdir6(dir);
     } catch (err) {
       if (this._removeWatcher) {
         this._removeWatcher(sp2.dirname(dir), sp2.basename(dir));
@@ -62537,18 +63999,18 @@ var WatchHelper = class {
     this.followSymlinks = follow;
     this.statMethod = follow ? STAT_METHOD_F : STAT_METHOD_L;
   }
-  entryPath(entry) {
-    return sp2.join(this.watchPath, sp2.relative(this.watchPath, entry.fullPath));
+  entryPath(entry2) {
+    return sp2.join(this.watchPath, sp2.relative(this.watchPath, entry2.fullPath));
   }
-  filterPath(entry) {
-    const { stats } = entry;
+  filterPath(entry2) {
+    const { stats } = entry2;
     if (stats && stats.isSymbolicLink())
-      return this.filterDir(entry);
-    const resolvedPath = this.entryPath(entry);
+      return this.filterDir(entry2);
+    const resolvedPath = this.entryPath(entry2);
     return this.fsw._isntIgnored(resolvedPath, stats) && this.fsw._hasReadPermissions(stats);
   }
-  filterDir(entry) {
-    return this.fsw._isntIgnored(this.entryPath(entry), entry.stats);
+  filterDir(entry2) {
+    return this.fsw._isntIgnored(this.entryPath(entry2), entry2.stats);
   }
 };
 var FSWatcher = class extends EventEmitter2 {
@@ -62753,10 +64215,10 @@ var FSWatcher = class extends EventEmitter2 {
    */
   getWatched() {
     const watchList = {};
-    this._watched.forEach((entry, dir) => {
+    this._watched.forEach((entry2, dir) => {
       const key = this.options.cwd ? sp2.relative(this.options.cwd, dir) : dir;
       const index2 = key || ONE_DOT;
-      watchList[index2] = entry.getChildren().sort();
+      watchList[index2] = entry2.getChildren().sort();
     });
     return watchList;
   }
@@ -62796,9 +64258,9 @@ var FSWatcher = class extends EventEmitter2 {
       if (event === EVENTS.UNLINK) {
         this._pendingUnlinks.set(path, [event, ...args]);
         setTimeout(() => {
-          this._pendingUnlinks.forEach((entry, path2) => {
-            this.emit(...entry);
-            this.emit(EVENTS.ALL, ...entry);
+          this._pendingUnlinks.forEach((entry2, path2) => {
+            this.emit(...entry2);
+            this.emit(EVENTS.ALL, ...entry2);
             this._pendingUnlinks.delete(path2);
           });
         }, typeof opts.atomic === "number" ? opts.atomic : 100);
@@ -63103,12 +64565,12 @@ function watchVault(vault, options = {}) {
     interval: 1e3,
     awaitWriteFinish: { stabilityThreshold: 250, pollInterval: 50 },
     ignored: (path) => {
-      const rel = relative3(vault.dataDir, path);
-      return rel !== "" && rel.split(sep).some(isIgnoredName);
+      const rel = relative5(vault.dataDir, path);
+      return rel !== "" && rel.split(sep3).some(isIgnoredName);
     }
   });
   watcher.on("all", (_event, path) => {
-    pending.add(relative3(vault.dataDir, path).split(sep).join("/"));
+    pending.add(relative5(vault.dataDir, path).split(sep3).join("/"));
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, options.debounceMs ?? 300);
   });
@@ -63117,9 +64579,9 @@ function watchVault(vault, options = {}) {
 }
 
 // ../server/src/welcome.ts
-import { existsSync as existsSync8 } from "node:fs";
-import { mkdir as mkdir4, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { existsSync as existsSync10 } from "node:fs";
+import { mkdir as mkdir6, writeFile as writeFile4 } from "node:fs/promises";
+import { join as join13 } from "node:path";
 var WELCOME_AUTHOR = "tandem";
 var WELCOME_TITLE = "Welcome to Tandem";
 function welcomeMarkdown(port, databaseId) {
@@ -63181,11 +64643,11 @@ var THINGS_TO_TRY = [
   ["Ask your agent for a row", "Fun"]
 ];
 async function welcome(vault, dataDir, port) {
-  const marker = join10(dataDir, ".tandem", "welcomed");
-  if (existsSync8(marker)) return null;
+  const marker = join13(dataDir, ".tandem", "welcomed");
+  if (existsSync10(marker)) return null;
   const fresh = !(await vault.tree()).length && !(await vault.trashList()).length;
-  await mkdir4(join10(dataDir, ".tandem"), { recursive: true });
-  await writeFile2(marker, "The welcome note was offered (or the folder had notes already).\n");
+  await mkdir6(join13(dataDir, ".tandem"), { recursive: true });
+  await writeFile4(marker, "The welcome note was offered (or the folder had notes already).\n");
   if (!fresh) return null;
   const note = await vault.createPage({ title: WELCOME_TITLE, author: WELCOME_AUTHOR });
   await vault.setIconEmoji(note.id, "\u{1F44B}");
@@ -63234,10 +64696,10 @@ Managed by Tandem: don't edit by hand.
 async function startServer(options) {
   const { dataDir, dbPath, webDir, port, hostname: hostname3 } = options;
   const sessionIdleMs = options.sessionIdleMs ?? 3e4;
-  const backupPath = join11(dataDir, ".tandem", "tandem.db");
+  const backupPath = join14(dataDir, ".tandem", "tandem.db");
   await waitForPort(port, hostname3);
-  await mkdir5(join11(dataDir, ".tandem"), { recursive: true });
-  await writeFile3(join11(dataDir, ".tandem", "README.md"), README);
+  await mkdir7(join14(dataDir, ".tandem"), { recursive: true });
+  await writeFile5(join14(dataDir, ".tandem", "README.md"), README);
   const database = await openDatabase(dbPath, backupPath, {
     migrationsFolder: options.migrationsFolder
   });
@@ -63253,6 +64715,13 @@ async function startServer(options) {
   }
   if (options.welcome) await welcome(vault, dataDir, port);
   const watcher = watchVault(vault, { polling: options.watchPolling ?? false });
+  const backups = options.backup ? new BackupService({
+    dataDir,
+    stateDir: options.backup.stateDir,
+    secrets: options.backup.secrets,
+    snapshotDatabase: (target) => database.backup(target)
+  }) : void 0;
+  backups?.start();
   function backup() {
     if (!vault.dirty) return;
     vault.dirty = false;
@@ -63283,7 +64752,8 @@ async function startServer(options) {
         notesFolder: options.notesFolder,
         forbiddenFolders: options.forbiddenFolders,
         allowedHosts: options.allowedHosts,
-        extensionDir: options.extensionDir
+        extensionDir: options.extensionDir,
+        backups
       }).fetch,
       port,
       hostname: hostname3
@@ -63295,6 +64765,7 @@ async function startServer(options) {
   return {
     async stop() {
       for (const timer of timers) clearInterval(timer);
+      backups?.stop();
       await watcher.close();
       server.close();
       vault.dirty = true;
@@ -63330,8 +64801,8 @@ function serveOptions(args, env = process.env, saved = {}) {
 
 // src/runtime.ts
 import { readFileSync } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { dirname as dirname6, join as join12 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { dirname as dirname8, join as join15 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var NODE_REQUIREMENT = "Node 22.16 or later (not 23)";
 function nodeSupported(version3) {
@@ -63340,15 +64811,15 @@ function nodeSupported(version3) {
 }
 function appDir(env = process.env, platform = process.platform) {
   if (env.TANDEM_HOME) return env.TANDEM_HOME;
-  if (platform === "darwin") return join12(homedir2(), "Library", "Application Support", "Tandem");
+  if (platform === "darwin") return join15(homedir3(), "Library", "Application Support", "Tandem");
   if (platform === "win32")
-    return join12(env.APPDATA ?? join12(homedir2(), "AppData", "Roaming"), "Tandem");
-  return join12(env.XDG_DATA_HOME ?? join12(homedir2(), ".local", "share"), "tandem");
+    return join15(env.APPDATA ?? join15(homedir3(), "AppData", "Roaming"), "Tandem");
+  return join15(env.XDG_DATA_HOME ?? join15(homedir3(), ".local", "share"), "tandem");
 }
-var here = dirname6(fileURLToPath2(import.meta.url));
+var here = dirname8(fileURLToPath2(import.meta.url));
 function manifest(dir = here) {
   try {
-    return JSON.parse(readFileSync(join12(dir, "manifest.json"), "utf8"));
+    return JSON.parse(readFileSync(join15(dir, "manifest.json"), "utf8"));
   } catch {
     return null;
   }
@@ -63367,24 +64838,24 @@ function runtimeFiles(dir = here) {
   }
   return {
     version: built.version,
-    webDir: join12(dir, "web"),
-    migrationsFolder: join12(dir, "drizzle"),
-    extensionDir: join12(dir, "extension")
+    webDir: join15(dir, "web"),
+    migrationsFolder: join15(dir, "drizzle"),
+    extensionDir: join15(dir, "extension")
   };
 }
 
 // src/settings.ts
-import { existsSync as existsSync9, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, writeFileSync } from "node:fs";
-import { createHash as createHash2 } from "node:crypto";
-import { dirname as dirname7, join as join13 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, writeFileSync } from "node:fs";
+import { createHash as createHash6 } from "node:crypto";
+import { dirname as dirname9, join as join16 } from "node:path";
 function settingsFile(home) {
-  return join13(home, "install.env");
+  return join16(home, "install.env");
 }
 var quote = (value) => `'${value.replace(/'/g, `'\\''`)}'`;
 var unquote = (value) => value.startsWith("'") ? value.slice(1, -1).replace(/'\\''/g, "'") : value;
 function readSettings(home) {
   const path = settingsFile(home);
-  if (!existsSync9(path)) return {};
+  if (!existsSync11(path)) return {};
   const values = /* @__PURE__ */ new Map();
   for (const line of readFileSync2(path, "utf8").split("\n")) {
     const match2 = /^(\w+)=(.*)$/.exec(line.trim());
@@ -63398,7 +64869,7 @@ function readSettings(home) {
 }
 function writeSettings(home, settings2) {
   const path = settingsFile(home);
-  mkdirSync2(dirname7(path), { recursive: true });
+  mkdirSync2(dirname9(path), { recursive: true });
   const lines = [
     settings2.dataDir ? `data_dir=${quote(settings2.dataDir)}` : "",
     settings2.port ? `port=${settings2.port}` : ""
@@ -63408,13 +64879,13 @@ function writeSettings(home, settings2) {
   renameSync2(`${path}.tmp`, path);
 }
 function databaseFor(home, dataDir) {
-  const key = createHash2("sha256").update(dataDir).digest("hex").slice(0, 16);
-  const path = join13(home, "databases", `${key}.db`);
-  const legacy = join13(home, "tandem.db");
-  if (!existsSync9(path) && existsSync9(legacy)) {
-    mkdirSync2(dirname7(path), { recursive: true });
+  const key = createHash6("sha256").update(dataDir).digest("hex").slice(0, 16);
+  const path = join16(home, "databases", `${key}.db`);
+  const legacy = join16(home, "tandem.db");
+  if (!existsSync11(path) && existsSync11(legacy)) {
+    mkdirSync2(dirname9(path), { recursive: true });
     for (const suffix of ["", "-wal", "-shm"]) {
-      if (existsSync9(legacy + suffix)) renameSync2(legacy + suffix, path + suffix);
+      if (existsSync11(legacy + suffix)) renameSync2(legacy + suffix, path + suffix);
     }
   }
   return path;
@@ -63437,6 +64908,8 @@ async function serve2(args) {
     hostname: "127.0.0.1",
     forbiddenFolders: [home],
     extensionDir,
+    // Backups' secrets in the Keychain: a Mac's (the app is installed on Macs).
+    backup: process.platform === "darwin" ? { stateDir: home, secrets: keychainStore() } : void 0,
     // A first page to play with, in a folder that never had notes.
     welcome: true,
     notesFolder: {
