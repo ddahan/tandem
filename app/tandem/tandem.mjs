@@ -7199,6 +7199,10 @@ var require_dist = __commonJS({
   }
 });
 
+// src/main.ts
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+
 // ../cli/src/cli.ts
 import { existsSync } from "node:fs";
 import { readFile as readFile2 } from "node:fs/promises";
@@ -12906,7 +12910,7 @@ var etag = (options) => {
 // ../server/src/api/index.ts
 import { createReadStream as createReadStream2, existsSync as existsSync4 } from "node:fs";
 import { stat as stat2 } from "node:fs/promises";
-import { join as join4, normalize } from "node:path";
+import { dirname as dirname3, join as join4, normalize } from "node:path";
 import { Readable as Readable4 } from "node:stream";
 
 // ../../node_modules/.pnpm/hono@4.13.13/node_modules/hono/dist/utils/stream.js
@@ -33665,7 +33669,14 @@ function createApi(vault, options = {}) {
     "/settings",
     zValidator2("json", settingsPatch),
     async (c) => c.json(await vault.updateSettings(c.req.valid("json")))
-  ).get("/extension", (c) => c.json({ folder: extensionFolder() })).get(
+  ).get("/reveal", (c) => c.json({ available: !!options.reveal })).post("/nodes/:id/reveal", async (c) => {
+    if (!options.reveal) throw new ValidationError("This app can\u2019t show files in Finder");
+    const node2 = await vault.getNode(c.req.param("id"));
+    let target = join4(vault.dataDir, node2.path);
+    while (target !== vault.dataDir && !existsSync4(target)) target = dirname3(target);
+    await options.reveal(target);
+    return c.json({ path: target });
+  }).get("/extension", (c) => c.json({ folder: extensionFolder() })).get(
     "/bookmarks/status",
     async (c) => c.json({ enabled: (await vault.getSettings()).bookmarks })
   ).use("/bookmarks", bookmarksOn(vault)).use("/bookmarks/*", bookmarksOn(vault)).get("/bookmarks", async (c) => c.json(await vault.listBookmarks())).post("/bookmarks", zValidator2("json", bookmarkInput), async (c) => {
@@ -44893,7 +44904,7 @@ import { createHash as createHash4, randomBytes as randomBytes2 } from "node:cry
 import { existsSync as existsSync6 } from "node:fs";
 import { mkdir as mkdir3, mkdtemp, readFile as readFile4, rename, rm, writeFile as writeFile2 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename as basename3, dirname as dirname3, join as join7 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join7 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // ../server/src/backup/policy.ts
@@ -45304,7 +45315,7 @@ var BackupService = class {
   }
   async save() {
     const state = await this.load();
-    await mkdir3(dirname3(this.statePath), { recursive: true });
+    await mkdir3(dirname4(this.statePath), { recursive: true });
     await writeFile2(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}
 `);
     await rename(`${this.statePath}.tmp`, this.statePath);
@@ -45757,7 +45768,7 @@ var BackupService = class {
       const entry2 = backupEntries(storage2.prefix, [{ key: objectKey, size: 0 }])[0];
       if (!entry2) throw new ValidationError("Not a backup of this bucket.");
       const day = new Date(entry2.createdAt).toISOString().slice(0, 10);
-      const base = join7(dirname3(this.dataDir), `${basename3(this.dataDir)} restored ${day}`);
+      const base = join7(dirname4(this.dataDir), `${basename3(this.dataDir)} restored ${day}`);
       let path = base;
       for (let index2 = 2; existsSync6(path); index2++) path = `${base} ${index2}`;
       const { body } = await client.get(objectKey);
@@ -45817,7 +45828,7 @@ async function waitForPort(port, hostname3, options = {}) {
 
 // ../server/src/db/client.ts
 import { copyFileSync, existsSync as existsSync7, mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname as dirname4, join as join8 } from "node:path";
+import { dirname as dirname5, join as join8 } from "node:path";
 import { DatabaseSync as DatabaseSync2 } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
@@ -51603,7 +51614,7 @@ async function openDatabase(path, restoreFrom, options = {}) {
   const migrationsFolder = options.migrationsFolder ?? fileURLToPath(new URL("../../drizzle", import.meta.url));
   let restored = false;
   if (path !== ":memory:") {
-    mkdirSync(dirname4(path), { recursive: true });
+    mkdirSync(dirname5(path), { recursive: true });
     if (!existsSync7(path) && restoreFrom && existsSync7(restoreFrom)) {
       copyFileSync(restoreFrom, path);
       restored = true;
@@ -51654,8 +51665,8 @@ async function openDatabase(path, restoreFrom, options = {}) {
     db,
     sqlite,
     backup(target) {
-      mkdirSync(dirname4(target), { recursive: true });
-      const temporary = join8(dirname4(target), `.tandem-backup-${process.pid}.tmp`);
+      mkdirSync(dirname5(target), { recursive: true });
+      const temporary = join8(dirname5(target), `.tandem-backup-${process.pid}.tmp`);
       rmSync(temporary, { force: true });
       sqlite.prepare("VACUUM INTO ?").run(temporary);
       renameSync(temporary, target);
@@ -60899,19 +60910,19 @@ function distinctTexts(database, column, split) {
 import { createHash as createHash5 } from "node:crypto";
 import { existsSync as existsSync8 } from "node:fs";
 import { mkdir as mkdir4, readdir as readdir3, rename as rename2, rm as rm2, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
-import { basename as basename4, dirname as dirname5, join as join9 } from "node:path";
+import { basename as basename4, dirname as dirname6, join as join9 } from "node:path";
 function hashContent(content) {
   return createHash5("sha1").update(content).digest("hex");
 }
 async function atomicWrite(path, content) {
-  await mkdir4(dirname5(path), { recursive: true });
-  const temporary = join9(dirname5(path), `.${basename4(path)}.${process.pid}.tandem-tmp`);
+  await mkdir4(dirname6(path), { recursive: true });
+  const temporary = join9(dirname6(path), `.${basename4(path)}.${process.pid}.tandem-tmp`);
   await writeFile3(temporary, content);
   await rename2(temporary, path);
 }
 async function moveIfExists(from, to) {
   if (!existsSync8(from)) return false;
-  await mkdir4(dirname5(to), { recursive: true });
+  await mkdir4(dirname6(to), { recursive: true });
   await rename2(from, to);
   return true;
 }
@@ -63577,9 +63588,9 @@ var NodeFsHandler = class {
     if (this.fsw.closed) {
       return;
     }
-    const dirname10 = sp.dirname(file2);
+    const dirname11 = sp.dirname(file2);
     const basename7 = sp.basename(file2);
-    const parent = this.fsw._getWatchedDir(dirname10);
+    const parent = this.fsw._getWatchedDir(dirname11);
     let prevStats = stats;
     if (parent.has(basename7))
       return;
@@ -63606,7 +63617,7 @@ var NodeFsHandler = class {
             prevStats = newStats2;
           }
         } catch (error62) {
-          this.fsw._remove(dirname10, basename7);
+          this.fsw._remove(dirname11, basename7);
         }
       } else if (parent.has(basename7)) {
         const at = newStats.atimeMs;
@@ -64767,7 +64778,8 @@ async function startServer(options) {
         forbiddenFolders: options.forbiddenFolders,
         allowedHosts: options.allowedHosts,
         extensionDir: options.extensionDir,
-        backups
+        backups,
+        reveal: options.reveal
       }).fetch,
       port,
       hostname: hostname3
@@ -64816,7 +64828,7 @@ function serveOptions(args, env = process.env, saved = {}) {
 // src/runtime.ts
 import { readFileSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname8, join as join15 } from "node:path";
+import { dirname as dirname9, join as join15 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var NODE_REQUIREMENT = "Node 22.16 or later (not 23)";
 function nodeSupported(version3) {
@@ -64830,7 +64842,7 @@ function appDir(env = process.env, platform = process.platform) {
     return join15(env.APPDATA ?? join15(homedir3(), "AppData", "Roaming"), "Tandem");
   return join15(env.XDG_DATA_HOME ?? join15(homedir3(), ".local", "share"), "tandem");
 }
-var here = dirname8(fileURLToPath2(import.meta.url));
+var here = dirname9(fileURLToPath2(import.meta.url));
 function manifest(dir = here) {
   try {
     return JSON.parse(readFileSync(join15(dir, "manifest.json"), "utf8"));
@@ -64861,7 +64873,7 @@ function runtimeFiles(dir = here) {
 // src/settings.ts
 import { existsSync as existsSync11, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, writeFileSync } from "node:fs";
 import { createHash as createHash6 } from "node:crypto";
-import { dirname as dirname9, join as join16 } from "node:path";
+import { dirname as dirname10, join as join16 } from "node:path";
 function settingsFile(home) {
   return join16(home, "install.env");
 }
@@ -64883,7 +64895,7 @@ function readSettings(home) {
 }
 function writeSettings(home, settings2) {
   const path = settingsFile(home);
-  mkdirSync2(dirname9(path), { recursive: true });
+  mkdirSync2(dirname10(path), { recursive: true });
   const lines = [
     settings2.dataDir ? `data_dir=${quote(settings2.dataDir)}` : "",
     settings2.port ? `port=${settings2.port}` : ""
@@ -64897,7 +64909,7 @@ function databaseFor(home, dataDir) {
   const path = join16(home, "databases", `${key}.db`);
   const legacy = join16(home, "tandem.db");
   if (!existsSync11(path) && existsSync11(legacy)) {
-    mkdirSync2(dirname9(path), { recursive: true });
+    mkdirSync2(dirname10(path), { recursive: true });
     for (const suffix of ["", "-wal", "-shm"]) {
       if (existsSync11(legacy + suffix)) renameSync2(legacy + suffix, path + suffix);
     }
@@ -64924,6 +64936,8 @@ async function serve2(args) {
     extensionDir,
     // Backups' secrets in the Keychain: a Mac's (the app is installed on Macs).
     backup: process.platform === "darwin" ? { stateDir: home, secrets: keychainStore() } : void 0,
+    // "Open in Finder" (a note's ⋯): `open -R` selects the file in a Finder window.
+    reveal: process.platform === "darwin" ? async (path) => void await promisify2(execFile2)("open", ["-R", path]) : void 0,
     // A first page to play with, in a folder that never had notes.
     welcome: true,
     notesFolder: {
