@@ -148,7 +148,7 @@ const GROUPS: Group[] = [
         id: 'files',
         icon: 'i-lucide-paperclip',
         title: 'Files',
-        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as chips that open them. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, to open, add or delete.',
+        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as cards when alone on their line (a title you write, the file’s name, size and date, previewed with Space as Quick Look does) or as chips in a sentence. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, to open, add or delete.',
       },
       {
         id: 'databases',

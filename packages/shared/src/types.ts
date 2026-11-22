@@ -35,6 +35,8 @@ export interface Attachment {
   /** Path relative to the data folder, for `/files/<path>` URLs. */
   path: string
   size: number
+  /** When the file was last changed (ms), as the file system says. */
+  modified: number
   isImage: boolean
 }
 

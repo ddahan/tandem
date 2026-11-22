@@ -462,7 +462,7 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   `useNoteDocument` (one open note: debounced background saves, never two at once, conflicts,
   external changes, a keepalive save when the page closes; `prefetchNote`, see Page switches).
 - Editor (`NoteEditor.vue`): `UEditor` in Markdown mode plus our extensions
-  (`app/editor/`): wiki links, callouts, details, resizable images, file chips, file drops,
+  (`app/editor/`): wiki links, callouts, details, resizable images, file chips and cards, file drops,
   tables, task lists, code blocks with lowlight (colored by the code theme: CSS variables per
   `data-code-theme` and color mode in main.css, set on `<html>` by `useSettings`; a theme
   saved under an older name is read as its pair). Each has Markdown parse/render rules,
@@ -473,7 +473,20 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   can't stretch it). The node view sets its width only when created and while dragging: its
   `update` is wrapped to follow the node's width (the one saved, after a resize or a change
   from outside). A double click calls the `onOpenImage` option: `NoteEditor` shows it in
-  `ImageViewer.vue` (a full-screen UModal), which the side panel's Files uses too.
+  `FileViewer.vue` (a full-screen UModal), which the side panel's Files and file cards use too
+  (`utils/file-preview.ts` says how each kind of file is shown: a PDF in an iframe, the
+  browser's own viewer).
+- File cards (`editor/file-cards.ts`) are decorations, not a node: a paragraph holding only a
+  link to an attachment gets a class (the card's grid, in main.css) and two widgets (its
+  picture and its details line); the link stays the paragraph's text, so the Markdown, its
+  parsing and the round-trip don't change, and the title is edited as text. The decorations
+  are made again on document changes, and on `FILE_CARDS_REFRESH` when `NoteEditor` has read
+  the note's files (`/api/notes/:id/attachments`: size and `modified`, after the page shows,
+  and again on its server events); widgets keep their DOM while their key (address, size,
+  date) is the same. PDF pictures (`utils/pdf-thumbnail.ts`) are drawn by pdf.js, loaded on
+  first use (a chunk and its worker), when the browser is idle, one at a time, kept per file
+  and date for the session. Space on a selected card is a keyboard shortcut of high priority
+  (before the shortcuts that would type it).
 - Inline code (`editor/inline-code.ts`): the mark is UEditor's own (TipTap's, `excludes:
   'code'`), whose options can't be set from here, so `InlineCodeEnds` adjusts it: it takes
   `code` out of the extension manager's `splittableMarks` (Enter doesn't carry it), moves past
@@ -699,7 +712,7 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   proposal for a future Tandem, not what the app does, so its claims are sketches. Classes
   prefixed `tree-` and `onetree-`; it repeats the `v-reveal` rules, since it can be the first
   page opened.
-- File-type icons (attachment chips, the side panel's Files) come from the VS Code icon set:
+- File-type icons (attachment chips and cards, the side panel's Files) come from the VS Code icon set:
   `utils/file-icon-map.ts` maps extensions to icons, and `scripts/file-icons.ts` extracts their
   SVG into `utils/file-icons.generated.ts` (committed; regenerate after changing the map with
   `./td pnpm --filter @tandem/web file-icons`). Unknown types get a generic file icon.

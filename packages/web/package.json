@@ -45,6 +45,7 @@
     "marked": "catalog:",
     "mermaid": "catalog:",
     "nuxt": "catalog:",
+    "pdfjs-dist": "catalog:",
     "tailwindcss": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:"

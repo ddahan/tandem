@@ -131,6 +131,8 @@ export const FileChips = Extension.create({
               const chip = (event.target as Element | null)?.closest?.('a.file-chip')
               const href = chip?.getAttribute('href')
               if (!href || !isAttachmentHref(href)) return false
+              // A card's title (file-cards.ts) is text to edit: the card opens the file.
+              if (chip?.closest('.file-card')) return false
               event.preventDefault()
               openFile(href)
               return true

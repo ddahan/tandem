@@ -83,23 +83,26 @@ the owner's calendar feeds are read-only.
 
 GitHub-flavored Markdown, plus:
 
-| Feature             | Write                                                                                   |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| Link to a note      | `[[Title]]`, `[[Folder/Title]]`, `[[Title#Heading]]`, `[[Title\|label]]`                |
-| Callout             | `> [!NOTE]` (or `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) then `> text` lines           |
-| Collapsible section | `<details>`, `<summary>Title</summary>`, blank line, Markdown, blank line, `</details>` |
-| Task                | `- [ ] to do`, `- [x] done`                                                             |
-| TODO                | `TODO: what to do` (capitals; highlighted, and listed on the owner's TODOs page)        |
-| Diagram             | a ` ```mermaid ` code block                                                             |
-| Database            | a ` ```database ` block with `id: …` (from `create_database`; see Databases)            |
-| Bookmark card       | a ` ```bookmark ` block with `id: …` (from `add_bookmark`; see Bookmarks)               |
-| Image with a width  | `<img src="Note.assets/a.png" alt="…" width="320">`                                     |
-| Empty line          | `&nbsp;` alone on its line, between blank lines (one per empty line the owner left)     |
-| Attachment          | `[report.pdf](Note.assets/report.pdf)` (shown as a file chip)                           |
+| Feature             | Write                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| Link to a note      | `[[Title]]`, `[[Folder/Title]]`, `[[Title#Heading]]`, `[[Title\|label]]`                          |
+| Callout             | `> [!NOTE]` (or `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) then `> text` lines                     |
+| Collapsible section | `<details>`, `<summary>Title</summary>`, blank line, Markdown, blank line, `</details>`           |
+| Task                | `- [ ] to do`, `- [x] done`                                                                       |
+| TODO                | `TODO: what to do` (capitals; highlighted, and listed on the owner's TODOs page)                  |
+| Diagram             | a ` ```mermaid ` code block                                                                       |
+| Database            | a ` ```database ` block with `id: …` (from `create_database`; see Databases)                      |
+| Bookmark card       | a ` ```bookmark ` block with `id: …` (from `add_bookmark`; see Bookmarks)                         |
+| Image with a width  | `<img src="Note.assets/a.png" alt="…" width="320">`                                               |
+| Empty line          | `&nbsp;` alone on its line, between blank lines (one per empty line the owner left)               |
+| Attachment          | `[Signed offer](Note.assets/offer.pdf)`: alone on its line a card titled by the text, else a chip |
 
 - Attachments live in `<Note title>.assets/` next to the note; link them with paths relative
   to the note, URL-encoded (`My%20note.assets/a%20b.png`). `attach_file` / `tandem attach`
-  store the file and return the Markdown to use.
+  store the file and return the Markdown to use. Put a file's link alone on its line, with a
+  title that says what it is as its text (`[Signed offer](Note.assets/offer_v2.pdf)`): the
+  owner sees a card with that title and the file's name, size and date, so no heading is
+  needed to explain it.
 - Tables are GFM tables: no merged cells, only inline content in cells.
 - No HTML comments and no other raw HTML (only `<img>`, `<br>` and `<details>`): the editor
   can't show them, so such a note opens read-only in the app, until the owner removes them or

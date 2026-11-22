@@ -71,6 +71,7 @@ test('shows every block in the read-only editor, next to its Markdown', async ({
   await expect(block('callouts').locator('.callout')).toHaveCount(5)
   await expect(block('table').locator('.ProseMirror table')).toBeVisible()
   await expect(block('file').locator('a.file-chip')).toHaveCount(2)
+  await expect(block('file').locator('p.file-card')).toHaveCount(1)
   await expect(block('wiki-links').locator('.wiki-link').first()).toBeVisible()
   // Diagrams are drawn, without their code (read-only: never in edit mode).
   await expect(block('mermaid').locator('svg').first()).toBeVisible()

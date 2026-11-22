@@ -175,6 +175,11 @@ describe('Markdown round-trip', () => {
     expect(roundTrip(markdown)).toBe(markdown)
   })
 
+  it('keeps file cards as plain links, alone on their line', () => {
+    const cards = '[Signed offer](Note.assets/offer.pdf)\n\n[notes.txt](Note.assets/notes.txt)'
+    expect(roundTrip(cards)).toBe(cards)
+  })
+
   it('keeps images, and resized images as HTML', () => {
     expect(roundTrip('![alt](Note.assets/a.png)')).toBe('![alt](Note.assets/a.png)')
     const resized = '<img src="Note.assets/a.png" alt="alt" width="320">'

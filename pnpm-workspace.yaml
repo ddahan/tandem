@@ -48,6 +48,7 @@ catalog:
   lowlight: ^3.3.0
   marked: ^18.1.1
   mermaid: ^12.2.0
+  pdfjs-dist: ^6.5.438
   nanoid: ^6.0.2
   nuxt: ^4.6.1
   oxfmt: ^0.72.0

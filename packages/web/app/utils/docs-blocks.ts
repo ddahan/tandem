@@ -255,10 +255,10 @@ export const DOCS_BLOCK_GROUPS: DocsBlockGroup[] = [
         title: 'File',
         icon: 'i-lucide-paperclip',
         description:
-          'Any other file, shown as a chip with its type’s icon: a click opens it. The side panel’s Items lists them all.',
+          'Any other file. Alone on its line, a card: the link’s text is its title (the file’s name at first, edit it in place), with its icon or first page, name, size and last change; Space or a click on its picture previews it. In a sentence, a chip with its type’s icon: a click opens it. The side panel’s Items lists them all.',
         slash: 'Image or file',
         markdown:
-          '[report.pdf](Roadmap.assets/report.pdf) and [budget.xlsx](Roadmap.assets/budget.xlsx)',
+          '[Signed offer](Roadmap.assets/report.pdf)\n\nThe [budget.xlsx](Roadmap.assets/budget.xlsx) is in a sentence: a chip.',
       },
     ],
   },

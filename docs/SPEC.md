@@ -159,11 +159,28 @@ inside OneDrive so that it is backed up and synced.
   proportions, and so does a column narrower than its width (it shrinks, its height with it).
   A double click shows it full screen (as the side panel's Files does).
 - **Files**: drop or paste a file anywhere in a note: it is copied into the note's `.assets/`
-  folder and inserted at the drop point, as an image or as a file chip (a link, with the
-  icon of its file type, or a generic one). A chip is a button: clicking it opens the file
-  in a new tab, as in the side panel's Files (the browser shows PDFs, images, videos and text, and
-  downloads other files). Files over
-  10 MB ask for confirmation first. No maximum size.
+  folder and inserted at the drop point: an image, or a link to the file, alone on its line
+  (a card) in an empty line or at the end of one, in the sentence (a chip) in the middle of
+  one. Files over 10 MB ask for confirmation first. No maximum size.
+  - **File cards**: a link to an attachment alone in its paragraph (spaces aside) is shown as
+    a card: the file's picture, big (an image itself, a PDF's first page, drawn once the note
+    is shown, or the icon of its file type), the link's text as its title, and under it the
+    file's name (its kind, `PDF`, when the title is the name), size and last change (French
+    formats). The Markdown stays a plain link: the title is the link's text, edited in place
+    (a click on it puts the cursor there); a new card's title is the file's name. A click on
+    the card's picture previews the file; a click elsewhere on the card selects it, framed
+    (⌫ removes it, the text toolbar doesn't show); Space on a selected card, or a double
+    click, previews it.
+  - **Preview** (as macOS's Quick Look), full screen with the title and the file's name and
+    size: an image as large as the window lets it be, a PDF in the browser's viewer (pages
+    scrolled, zoomed, searched), a video or a sound with its player, a text file (code, CSV,
+    JSON…) as text (its first megabyte). Other files say they can't be previewed, with a
+    download button. Esc, Space or the close button closes it; its buttons download the file
+    or open it in a new tab.
+  - **File chips**: a link to an attachment among other text is a chip (the link, with the
+    icon of its file type, or a generic one). A chip is a button: clicking it opens the file
+    in a new tab (the browser shows PDFs, images, videos and text, and downloads other
+    files).
 - **Databases**: next to tables (GFM, in the note), `/database` inserts a database: a table
   whose rows and typed columns (text, number, money in euros, date, checkbox,
   choice, multiple choices) are kept in Tandem, not
@@ -209,11 +226,10 @@ inside OneDrive so that it is backed up and synced.
   row counts; a click scrolls to one.
 - **Files** (the side panel's Items): the note's attachments, with their size. No drop zone:
   files are dropped on the note; the section's + (and "click here" in its empty line) opens the
-  file picker, and picked files are attached and added at the end of the note. Clicking an image shows it
-  full screen (as a double click on one in the note), as large as the window lets it be without
-  cropping or stretching it (a small one at its own size), with its name and size; Esc, a click
-  around it or its close button close it, and its new-tab button (next to the close button,
-  aligned with it) opens the file. Other files, and ⌘/Ctrl-clicks, open in a new tab.
+  file picker, and picked files are attached and added at the end of the note. Clicking a file
+  the browser can show previews it full screen (see File cards: Preview; an image as a double
+  click on one in the note, a small one at its own size), with its name and size; a click
+  around an image closes it too. Other files, and ⌘/Ctrl-clicks, open in a new tab.
 - **Removing a file's last link** (its chip or image deleted from the note, by a key, an
   undo…; not a cut, pasted back elsewhere) asks whether to delete the file too: "Delete the
   file" deletes it for good (undo doesn't bring it back), "Keep it" leaves it in the Files

@@ -449,7 +449,11 @@ describe('tags, links and attachments', () => {
       isImage: true,
     })
     expect(second.name).toBe('screen shot 2.png')
-    expect((await vault.attachments(page.id)).length).toBe(2)
+    const listed = await vault.attachments(page.id)
+    expect(listed.length).toBe(2)
+    // Size and last change, for the note's file cards.
+    expect(listed[0]).toMatchObject({ size: 1, modified: expect.any(Number) })
+    expect(listed[0]!.modified).toBeGreaterThan(0)
   })
 
   it('deletes an attachment, and the emptied assets folder', async () => {

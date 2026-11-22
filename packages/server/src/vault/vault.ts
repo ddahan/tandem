@@ -1537,7 +1537,8 @@ export class Vault {
       await atomicWrite(this.abs(joinPath(dir, name)), data)
       await this.indexPage(row)
       this.dirty = true
-      return toAttachment(row.path, name, data.byteLength)
+      const info = await stat(this.abs(joinPath(dir, name)))
+      return toAttachment(row.path, name, info.size, info.mtimeMs)
     })
   }
 
@@ -2094,7 +2095,7 @@ export class Vault {
     const result: Attachment[] = []
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       const info = await stat(join(dir, name)).catch(() => null)
-      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size))
+      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size, info.mtimeMs))
     }
     return result
   }
@@ -2393,12 +2394,13 @@ function searchResult(
   }
 }
 
-function toAttachment(pagePath: string, name: string, size: number): Attachment {
+function toAttachment(pagePath: string, name: string, size: number, modified: number): Attachment {
   return {
     name,
     markdownPath: encodeMarkdownPath(`${titleFromPath(pagePath)}.assets/${name}`),
     path: joinPath(assetsDirOf(pagePath), name),
     size,
+    modified: Math.floor(modified),
     isImage: isImageFile(name),
   }
 }

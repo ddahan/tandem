@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The note editor: Nuxt UI's Editor (TipTap, Markdown in and out) with our extensions, a slash
 // menu, a selection toolbar, a table toolbar, emoji and `[[` link menus, block drag handles,
-// file drops/pastes (uploaded to the note's attachments), and images shown full screen on a
-// double click.
+// file drops/pastes (uploaded to the note's attachments), file cards (with what the note's
+// files are: size, last change) and the preview of files and images (FileViewer).
 import type { EditorCustomHandlers, EditorSuggestionMenuItem, EditorToolbarItem } from '@nuxt/ui'
 import type { EmojiItem } from '@tiptap/extension-emoji'
 import type { Editor as CoreEditor } from '@tiptap/core'
@@ -10,9 +10,15 @@ import { VueNodeViewRenderer, type Editor } from '@tiptap/vue-3'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { closeHistory, undoDepth } from '@tiptap/pm/history'
 import type { ResolvedPos } from '@tiptap/pm/model'
-import type { Transaction } from '@tiptap/pm/state'
-import type { TreeNode } from '@tandem/shared'
-import { calendarDateOf, encodeMarkdownPath, linkKey, titleFromPath } from '@tandem/shared'
+import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import type { Attachment, TreeNode } from '@tandem/shared'
+import {
+  calendarDateOf,
+  encodeMarkdownPath,
+  formatSize,
+  linkKey,
+  titleFromPath,
+} from '@tandem/shared'
 import CalloutView from '~/components/editor/CalloutView.vue'
 import CodeBlockView from '~/components/editor/CodeBlockView.vue'
 import DatabaseView from '~/components/editor/DatabaseView.vue'
@@ -32,6 +38,7 @@ import {
   removesContent,
   type DeletedFilesMeta,
 } from '~/editor/file-chips'
+import { FILE_CARDS_REFRESH, fileCardOf, fileNameOf, type FileCardFile } from '~/editor/file-cards'
 import { wikiLinkStatusKey, type WikiLinkAttributes } from '~/editor/wiki-link'
 import { currentHeading, scrollParent } from '~/utils/current-heading'
 import { filesPrefix, normalizeMarkdown } from '~/utils/markdown-paths'
@@ -144,24 +151,56 @@ watch(
   },
 )
 
-// An image double-clicked, shown full screen (ImageViewer). `viewedImage` outlives
-// `viewingImage`, so the viewer keeps its image while it closes.
-const viewedImage = ref<OpenedImage | null>(null)
-const viewingImage = ref(false)
+// A file previewed full screen (FileViewer): an image double-clicked, a file card's file.
+// `previewed` outlives `previewing`, so the viewer keeps its file while it closes.
+const previewed = ref<{ src: string; name: string; description?: string } | null>(null)
+const previewing = ref(false)
 function openImage(image: OpenedImage) {
-  viewedImage.value = image
-  viewingImage.value = true
+  const name = fileNameOf(image.src)
+  previewed.value = { src: image.src, name: image.alt || name }
+  previewing.value = true
 }
-/** Its alt text, or its file's name. */
-function imageName(image: OpenedImage) {
-  if (image.alt) return image.alt
-  const last = image.src.split(/[?#]/)[0]!.split('/').pop() ?? ''
-  try {
-    return decodeURIComponent(last)
-  } catch {
-    return last
+/** A file card selected as a block (not its title's text): the text toolbar has nothing for it. */
+function isCardSelected(state: EditorState) {
+  return state.selection instanceof NodeSelection && !!fileCardOf(state.selection.node)
+}
+function previewFile(file: FileCardFile) {
+  const name = fileNameOf(file.href)
+  const info = noteFiles.value.get(file.href)
+  const details = [name === file.title ? '' : name, info ? formatSize(info.size) : '']
+  previewed.value = {
+    src: file.href,
+    name: file.title,
+    description: details.filter(Boolean).join(' · ') || undefined,
+  }
+  previewing.value = true
+}
+
+// The note's files, by editor address: what its file cards say of them (size, last change).
+// Read once the note is shown, and again when the note changes (a file added, replaced).
+const noteFiles = shallowRef(new Map<string, Attachment>())
+async function loadFiles() {
+  const list = await unwrap(
+    api.notes[':id'].attachments.$get({ param: { id: props.noteId } }),
+  ).catch(() => null)
+  if (!list) return
+  const prefix = filesPrefix(props.notePath)
+  noteFiles.value = new Map(list.map((file) => [`${prefix}${file.markdownPath}`, file]))
+  const editor = editorRef.value?.editor
+  if (editor && !editor.isDestroyed) {
+    editor.view.dispatch(editor.state.tr.setMeta(FILE_CARDS_REFRESH, true))
   }
 }
+onMounted(() => void loadFiles())
+watch(
+  () => props.noteId,
+  () => void loadFiles(),
+)
+useServerEvents((event) => {
+  if ((event.type === 'note' && event.id === props.noteId) || event.type === 'resync') {
+    void loadFiles()
+  }
+})
 
 const markdownParser = markdownOptions()
 const extensions = createExtensions({
@@ -170,6 +209,8 @@ const extensions = createExtensions({
   onFiles: (editor, files, pos) => void uploadFiles(editor, files, pos),
   assetsPrefix: () => ownAssetsPrefix(),
   onOpenImage: openImage,
+  fileInfo: (href) => noteFiles.value.get(href),
+  onPreviewFile: previewFile,
   onEscape: () => emit('escape'),
   onPasteUrl: pasteBookmark,
 }).map((extension) => {
@@ -221,6 +262,13 @@ async function uploadFiles(editor: CoreEditor, files: File[], pos: number | null
     icon: 'i-lucide-loader-circle',
     duration: 0,
   })
+  // In an empty line or at the end of one, each file is a card of its own (a link alone in its
+  // line: file-cards.ts); in the middle of a sentence, a chip in it.
+  const at = pos ?? editor.state.selection.from
+  const $at = editor.state.doc.resolve(at)
+  const inText = $at.parent.isTextblock && $at.parent.content.size > 0
+  const asCards = !inText || $at.parentOffset === $at.parent.content.size
+  const insertAt = inText && asCards ? $at.after() : at
   const content = []
   try {
     for (const file of files) {
@@ -230,16 +278,17 @@ async function uploadFiles(editor: CoreEditor, files: File[], pos: number | null
       const src = `${filesPrefix(props.notePath)}${attachment.markdownPath}`
       // A file deleted earlier may come back under its name: this one is new, it stays.
       markFiles(editor, { restored: [attachment.name] })
-      if (attachment.isImage) content.push({ type: 'image', attrs: { src, alt: attachment.name } })
-      else {
-        content.push(
-          { type: 'text', text: attachment.name, marks: [{ type: 'link', attrs: { href: src } }] },
-          { type: 'text', text: ' ' },
-        )
+      const link = {
+        type: 'text',
+        text: attachment.name,
+        marks: [{ type: 'link', attrs: { href: src } }],
       }
+      if (attachment.isImage) content.push({ type: 'image', attrs: { src, alt: attachment.name } })
+      else if (asCards) content.push({ type: 'paragraph', content: [link] })
+      else content.push(link, { type: 'text', text: ' ' })
     }
-    const at = pos ?? editor.state.selection.from
-    editor.chain().focus().insertContentAt(at, content).run()
+    void loadFiles()
+    editor.chain().focus().insertContentAt(insertAt, content).run()
   } catch (error) {
     showError(error, 'Upload failed')
   } finally {
@@ -1167,6 +1216,7 @@ defineExpose({
             !e.isActive('image') &&
             !e.isActive('database') &&
             !e.isActive('bookmark') &&
+            !isCardSelected(state) &&
             view.hasFocus() &&
             !state.selection.empty
         "
@@ -1250,10 +1300,11 @@ defineExpose({
 
     <input ref="fileInput" type="file" multiple class="hidden" @change="onFilesPicked" />
 
-    <ImageViewer
-      v-model:open="viewingImage"
-      :src="viewedImage?.src ?? null"
-      :name="viewedImage ? imageName(viewedImage) : ''"
+    <FileViewer
+      v-model:open="previewing"
+      :src="previewed?.src ?? null"
+      :name="previewed?.name ?? ''"
+      :description="previewed?.description"
     />
 
     <UModal

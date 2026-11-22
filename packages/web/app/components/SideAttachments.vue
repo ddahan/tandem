@@ -5,6 +5,7 @@
 // images leaving the note: the note page takes them out, on `deleted`). Reports how many.
 import { formatSize, type Attachment } from '@tandem/shared'
 import { fileIconSvg } from '~/utils/file-icons'
+import { previewKindOf } from '~/utils/file-preview'
 
 const props = defineProps<{ noteId: string; notePath: string }>()
 const emit = defineEmits<{
@@ -34,14 +35,20 @@ const url = (attachment: Attachment) =>
 const markdownOf = (a: Attachment) =>
   a.isImage ? `![${a.name}](${a.markdownPath})` : `[${a.name}](${a.markdownPath})`
 
-// A plain click on an image shows it full screen (ImageViewer, as a double click on one in the
-// note). Other files, and modified clicks (⌘ or Ctrl for a new tab, Shift for a window), keep
-// the link's behavior: a new tab. `viewed` outlives `viewing` so the viewer keeps its image
-// while it closes.
+// A plain click previews the file full screen (FileViewer, as a file card or a double click on
+// an image in the note), when the browser can show it. Other files, and modified clicks (⌘ or
+// Ctrl for a new tab, Shift for a window), keep the link's behavior: a new tab. `viewed`
+// outlives `viewing` so the viewer keeps its file while it closes.
 const viewed = ref<Attachment | null>(null)
 const viewing = ref(false)
 function view(event: MouseEvent, attachment: Attachment) {
-  if (!attachment.isImage || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+  if (
+    previewKindOf(attachment.name) === 'none' ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
     return
   event.preventDefault()
   viewed.value = attachment
@@ -158,7 +165,7 @@ async function upload(selected: File[] | null | undefined) {
       </li>
     </ul>
 
-    <ImageViewer
+    <FileViewer
       v-model:open="viewing"
       :src="viewed && url(viewed)"
       :name="viewed?.name ?? ''"

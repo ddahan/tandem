@@ -210,7 +210,7 @@ test('attaches files from the side panel', async ({ page, request }) => {
     .toContain('![pixel.png](Attachments%20note.assets/pixel.png)')
 })
 
-test('shows an image of the Files panel full screen, other files in a new tab', async ({
+test('previews a file of the Files panel full screen, others open in a new tab', async ({
   page,
   request,
 }) => {
@@ -221,6 +221,7 @@ test('shows an image of the Files panel full screen, other files in a new tab', 
   for (const file of [
     { name: 'wide.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) },
     { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Some text.') },
+    { name: 'data.bin', mimeType: 'application/octet-stream', buffer: Buffer.from([1, 2]) },
   ]) {
     const response = await request.post(`/api/notes/${note.id}/attachments`, {
       multipart: { file },
@@ -267,12 +268,22 @@ test('shows an image of the Files panel full screen, other files in a new tab', 
   await page.mouse.click(5, viewport.height - 5)
   await expect(dialog).toBeHidden()
 
-  // Other files open in a new tab, as before.
-  const [opened] = await Promise.all([
+  // A text file is previewed as text.
+  const files = page.locator('#tandem-panels-panel-note-side')
+  await files.getByRole('link', { name: 'notes.txt' }).click()
+  await expect(dialog.getByTestId('text-preview')).toHaveText('Some text.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // Files the browser can't show open in a new tab, as before (which downloads them).
+  const [opened, fileRequest] = await Promise.all([
     page.context().waitForEvent('page'),
-    page.locator('#tandem-panels-panel-note-side').getByRole('link', { name: 'notes.txt' }).click(),
+    page
+      .context()
+      .waitForEvent('request', (r) => r.url().endsWith('/files/Gallery%20note.assets/data.bin')),
+    files.getByRole('link', { name: 'data.bin' }).click(),
   ])
-  await expect(opened).toHaveURL(/\/files\/Gallery%20note\.assets\/notes\.txt$/)
+  expect(fileRequest.frame().page()).toBe(opened)
   await opened.close()
 })
 
@@ -463,30 +474,39 @@ test('shows the chosen theme at once on reload, before the settings load', async
 async function dropFiles(
   page: Page,
   files: { name: string; type: string; size?: number; text?: string }[],
+  at: 'start' | 'inText' = 'start',
 ) {
-  await page.locator('.ProseMirror').evaluate((editor, list) => {
-    const transfer = new DataTransfer()
-    for (const file of list) {
-      const data = file.size ? new Uint8Array(file.size) : (file.text ?? '')
-      transfer.items.add(new File([data], file.name, { type: file.type }))
-    }
-    const rect = editor.getBoundingClientRect()
-    editor.dispatchEvent(
-      new DragEvent('drop', {
-        bubbles: true,
-        cancelable: true,
-        dataTransfer: transfer,
-        clientX: rect.x + 5,
-        clientY: rect.y + 5,
-      }),
-    )
-  }, files)
+  await page.locator('.ProseMirror').evaluate(
+    (editor, [list, where]) => {
+      const transfer = new DataTransfer()
+      for (const file of list) {
+        const data = file.size ? new Uint8Array(file.size) : (file.text ?? '')
+        transfer.items.add(new File([data], file.name, { type: file.type }))
+      }
+      // At the note's start, or in its first line's text (after its first letters).
+      const rect = (
+        where === 'inText' ? editor.querySelector('p')! : editor
+      ).getBoundingClientRect()
+      const x = where === 'inText' ? rect.x + 20 : rect.x + 5
+      editor.dispatchEvent(
+        new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+          clientX: x,
+          clientY: rect.y + 5,
+        }),
+      )
+    },
+    [files, at] as const,
+  )
 }
 
-test('drops a file into a note, shown as a file chip', async ({ page, request }) => {
-  const note = await createNote(request, 'Drop note', 'Before.')
+test('drops a file into a sentence, shown as a file chip', async ({ page, request }) => {
+  const note = await createNote(request, 'Drop note', 'Before the file, after it.')
   await openNote(page, note.id)
-  await dropFiles(page, [{ name: 'report.pdf', type: 'application/pdf', text: 'PDF' }])
+  await dropFiles(page, [{ name: 'report.pdf', type: 'application/pdf', text: 'PDF' }], 'inText')
+  await expect(page.locator('.ProseMirror p.file-card')).toHaveCount(0)
   await expect(page.locator('.ProseMirror .file-chip')).toHaveText('report.pdf')
   // With the PDF icon (bundled SVG), and in the Files panel too.
   const chipIcon = await page
@@ -526,6 +546,57 @@ test('drops a file into a note, shown as a file chip', async ({ page, request })
   await expect
     .poll(() => noteContent(request, note.id))
     .toContain('[report.pdf](Drop%20note.assets/report.pdf)')
+})
+
+test('a file alone on its line is a card: a title edited in place, details, a preview', async ({
+  page,
+  request,
+}) => {
+  const note = await createNote(request, 'Card note')
+  await openNote(page, note.id)
+  // Dropped in an empty line: a card, titled by the file's name.
+  await dropFiles(page, [
+    { name: 'offer.pdf', type: 'application/pdf', text: 'PDF' },
+    { name: 'notes.txt', type: 'text/plain', text: 'Codes AR24' },
+  ])
+  const cards = page.locator('.ProseMirror p.file-card')
+  await expect(cards).toHaveCount(2)
+  const offer = cards.first()
+  await expect(offer.locator('a')).toHaveText('offer.pdf')
+  await expect(offer.locator('.file-card-media svg')).toBeVisible()
+  await expect(offer.locator('.file-card-details')).toHaveText(/^PDF · 3 o · \d\d\/\d\d\/\d{4} /)
+
+  // The title is the link's text: a click puts the cursor there, nothing opens.
+  await offer.locator('a').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' (signed)')
+  await expect(offer.locator('.file-card-details')).toHaveText(/^offer\.pdf · 3 o/)
+  await expect
+    .poll(() => noteContent(request, note.id))
+    .toContain('[offer.pdf (signed)](Card%20note.assets/offer.pdf)\n\n[notes.txt](')
+  expect(page.context().pages()).toHaveLength(1)
+
+  // Beside the title, a click selects the card (framed); Space previews it, Space closes.
+  const dialog = page.getByRole('dialog')
+  const notes = cards.nth(1)
+  await notes.locator('.file-card-details').click()
+  await expect(notes).toHaveClass(/ProseMirror-selectednode/)
+  await page.keyboard.press('Space')
+  await expect(dialog).toContainText('notes.txt')
+  await expect(dialog.getByTestId('text-preview')).toHaveText('Codes AR24')
+  await page.keyboard.press('Space')
+  await expect(dialog).toBeHidden()
+  await expect(cards).toHaveCount(2)
+
+  // A click on the picture previews it too: a PDF in the browser's viewer, its title shown.
+  await offer.locator('.file-card-media').click()
+  await expect(dialog).toContainText('offer.pdf (signed)')
+  await expect(dialog.getByTestId('pdf-preview')).toHaveAttribute(
+    'src',
+    '/files/Card%20note.assets/offer.pdf',
+  )
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
 })
 
 test('removing a file’s last link asks whether to delete the file too', async ({

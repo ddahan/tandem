@@ -20,7 +20,8 @@ MCP server or a CLI, and every line remembers who wrote it.
 - **Pages in a tree** (pages can have child pages; one with no content of its own shows as a
   folder), with drag and drop, breadcrumbs, icons (an emoji or an image), and tags.
 - **Files**: drop or paste a file anywhere in a note; it is copied next to the note
-  (`Note.assets/`) and shown as an image or a file chip.
+  (`Note.assets/`) and shown as an image, a file card (a title, the file's name, size and
+  date, a preview) or a chip.
 - **Search** (`⌘⇧F`): prefixes, accents ignored, typos corrected, `"phrases"`, `-word`,
   `tag:x`, `in:Folder`, attachment names.
 - **History** of every note (a version per editing session and per author), with diffs and

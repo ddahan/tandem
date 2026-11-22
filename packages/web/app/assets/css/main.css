@@ -269,6 +269,82 @@ html.dark[data-tone='cool'] {
   background: var(--ui-bg-accented);
 }
 
+/* File cards (editor/file-cards.ts): a paragraph holding only a link to an attachment. Its
+   picture and details are widgets, its title is the link (text, edited in place). */
+.note-editor p.file-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'media title' 'media details';
+  column-gap: 0.85rem;
+  align-items: center;
+  margin-block: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.note-editor p.file-card:hover {
+  background: color-mix(in oklab, var(--ui-bg-elevated) 50%, var(--ui-bg));
+}
+.note-editor p.file-card.ProseMirror-selectednode {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 4px;
+}
+.note-editor .file-card-media {
+  grid-area: media;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  user-select: none;
+}
+.note-editor .file-card-media > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.note-editor .file-card-media.has-thumbnail > img {
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 0.5);
+  background: white;
+  object-fit: contain;
+}
+/* As wide as its text: a click beside it selects the card. */
+.note-editor p.file-card a.file-chip {
+  grid-area: title;
+  align-self: end;
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none !important;
+  border-radius: 0;
+  background: none;
+  font-size: 1em;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.note-editor p.file-card a.file-chip::before {
+  display: none;
+}
+.note-editor .file-card-details {
+  grid-area: details;
+  align-self: start;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
 /* Numbers keep their color in any list: Nuxt UI colors every marker inside a bullet (or task)
    list like the bullets, near-invisible for a numbered list nested in one (in Safari: not drawn). */
 .note-editor ol > li::marker {

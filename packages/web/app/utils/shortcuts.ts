@@ -291,6 +291,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: 'Line break',
         description: 'A new line in the same paragraph.',
       },
+      {
+        keys: [['space']],
+        label: 'Preview a file',
+        description:
+          'On a file card selected with a click (beside its title), as Quick Look. Space again or Esc closes it; a click on the card’s picture previews it too.',
+      },
     ],
   },
   {

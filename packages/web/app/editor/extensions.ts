@@ -19,6 +19,7 @@ import { Database } from './database'
 import { Details, DetailsContent, DetailsSummary } from './details'
 import { DomSelection } from './dom-selection'
 import { DeletedFiles, FileChips, FileLink } from './file-chips'
+import { FileCards, type FileCardFile, type FileCardInfo } from './file-cards'
 import { Find } from './find'
 import { InlineCodeEnds } from './inline-code'
 import { JoinLists } from './join-lists'
@@ -57,6 +58,10 @@ export interface ExtensionOptions {
   assetsPrefix?: () => string
   /** An image double-clicked: shown full screen by the note. */
   onOpenImage?: (image: OpenedImage) => void
+  /** A file card's file, as the note knows it (size, last change). */
+  fileInfo?: (href: string) => FileCardInfo | undefined
+  /** A file card to preview (Space, a click on its picture). */
+  onPreviewFile?: (file: FileCardFile) => void
   /** Esc in the note that nothing in it used (extra cursors, a menu): the page's to use. */
   onEscape?: () => void
   /** A web address pasted alone (⌘V): returns whether the note took it (PasteUrl). */
@@ -119,6 +124,10 @@ export function createExtensions(options: ExtensionOptions = {}): AnyExtension[]
       exists: options.wikiLinkExists ?? (() => true),
     }),
     FileChips,
+    FileCards.configure({
+      info: options.fileInfo ?? (() => undefined),
+      onPreview: options.onPreviewFile ?? null,
+    }),
     // Without a note (tests, Docs examples), no file is ever marked deleted.
     DeletedFiles.configure({ prefix: options.assetsPrefix ?? (() => '') }),
     JoinLists,
