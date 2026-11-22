@@ -33041,7 +33041,13 @@ function createBackupRoutes(service) {
     const status = {
       available: false,
       reason: UNAVAILABLE_REASON,
-      config: { enabled: false, storage: null, folderSynced: null, keySavedAt: null },
+      config: {
+        enabled: false,
+        storage: null,
+        folderSynced: null,
+        keySavedAt: null,
+        rulesConfirmedAt: null
+      },
       accessKeyHint: null,
       keyFingerprint: null,
       detectedSync: null,
@@ -33060,7 +33066,8 @@ function createBackupRoutes(service) {
         enabled: external_exports.boolean().optional(),
         storage: storage.nullable().optional(),
         folderSynced: external_exports.boolean().nullable().optional(),
-        keySaved: external_exports.boolean().optional()
+        keySaved: external_exports.boolean().optional(),
+        rulesConfirmed: external_exports.boolean().optional()
       })
     ),
     async (c) => c.json(await need().updateConfig(c.req.valid("json")))
@@ -45154,7 +45161,8 @@ var DEFAULT_CONFIG = {
   enabled: false,
   storage: null,
   folderSynced: null,
-  keySavedAt: null
+  keySavedAt: null,
+  rulesConfirmedAt: null
 };
 var HOUR = 36e5;
 var STEPS = [
@@ -45340,6 +45348,9 @@ var BackupService = class {
     if (patch.storage !== void 0) config2.storage = patch.storage && cleanStorage(patch.storage);
     if (patch.folderSynced !== void 0) config2.folderSynced = patch.folderSynced;
     if (patch.keySaved !== void 0) config2.keySavedAt = patch.keySaved ? this.now() : null;
+    if (patch.rulesConfirmed !== void 0) {
+      config2.rulesConfirmedAt = patch.rulesConfirmed ? this.now() : null;
+    }
     state.config = config2;
     await this.save();
     return this.status();
@@ -45711,8 +45722,11 @@ var BackupService = class {
       try {
         rules = await client.lifecycle();
       } catch {
-        return warning(
-          "These credentials can't read the bucket's lifecycle rules: check them in your provider's console."
+        const confirmed = (await this.load()).config.rulesConfirmedAt;
+        return confirmed ? ok(
+          `These credentials can't read the bucket's lifecycle rules; you confirmed they are set on ${formatDateTime(confirmed)}.`
+        ) : warning(
+          "These credentials can't read the bucket's lifecycle rules, so Tandem can't see them. Check them in your provider's console, then tick \u201CThe bucket's lifecycle rules are set\u201D in Settings \u203A Backup."
         );
       }
       const problems = [];
