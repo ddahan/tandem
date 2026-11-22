@@ -62105,7 +62105,8 @@ ${rest2}` : `${block}
       await atomicWrite(this.abs(joinPath(dir, name)), data);
       await this.indexPage(row);
       this.dirty = true;
-      return toAttachment(row.path, name, data.byteLength);
+      const info = await stat4(this.abs(joinPath(dir, name)));
+      return toAttachment(row.path, name, info.size, info.mtimeMs);
     });
   }
   /**
@@ -62546,7 +62547,7 @@ ${rest2}` : `${block}
     const result = [];
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       const info = await stat4(join10(dir, name)).catch(() => null);
-      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size));
+      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size, info.mtimeMs));
     }
     return result;
   }
@@ -62777,12 +62778,13 @@ function searchResult(node2, snippet, attachments, tagList) {
     icon: node2.icon
   };
 }
-function toAttachment(pagePath, name, size) {
+function toAttachment(pagePath, name, size, modified) {
   return {
     name,
     markdownPath: encodeMarkdownPath(`${titleFromPath(pagePath)}.assets/${name}`),
     path: joinPath(assetsDirOf(pagePath), name),
     size,
+    modified: Math.floor(modified),
     isImage: isImageFile(name)
   };
 }
