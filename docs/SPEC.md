@@ -90,6 +90,9 @@ inside OneDrive so that it is backed up and synced.
   the editor (see Folders of files, in Organization); writing in a folder (an agent appending
   to it) makes it a note, and its files become the note's attachments; erasing all of a page
   that has child pages makes it a folder again, and its attachments the folder's files. A
+  page with no text holding files (its `.md` empty) is a folder of them too: its `.md` is
+  deleted and its files move into its folder, when it is opened and at start-up (not while
+  its text is being erased: the editor stays). A blank page holding nothing stays a page. A
   Markdown file can't be one of a folder's files (in a folder it is a page).
 - **Attachments** of `Note.md` live in `Note.assets/`, next to it, and are referenced with
   relative paths (`![](Note.assets/diagram.png)`, `[report.pdf](Note.assets/report.pdf)`).

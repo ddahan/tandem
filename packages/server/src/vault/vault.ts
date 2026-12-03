@@ -247,6 +247,8 @@ export class Vault {
   async getNote(id: string): Promise<NoteDetail> {
     return this.lock.run(async () => {
       let row = await this.requireRow(id)
+      // A page with no text holding files: opened, it is the folder of files it shows as.
+      if (row.kind === 'page') row = (await this.foldFilesPage(row)) ?? row
       // A folder is a page without content (typing in it makes it one: saveContent).
       if (row.kind === 'folder') {
         return {
@@ -1927,6 +1929,35 @@ export class Vault {
   private async writablePage(id: string, author: string): Promise<NodeRow> {
     const row = await this.requireRow(id)
     return row.kind === 'folder' ? this.folderToPage(row, author) : this.freshPage(id)
+  }
+
+  /**
+   * Pages with no text holding files (made by dropping files on a folder before folders held
+   * them, or emptied since): folders of files, as Finder shows them. At start-up; how many.
+   */
+  async foldFilesPages(): Promise<number> {
+    return this.lock.run(async () => {
+      let count = 0
+      for (const meta of await this.allRows()) {
+        if (meta.kind !== 'page' || !meta.empty) continue
+        if (await this.foldFilesPage(await this.requireRow(meta.id))) count++
+      }
+      return count
+    })
+  }
+
+  /**
+   * A page with no text (on disk too) holding files: made a folder (its `.md` deleted, its files
+   * the folder's, the same node: id, icon, tags, history), as `pageToFolder` does. Not a day's
+   * note (the calendar's). Null when it isn't one.
+   */
+  private async foldFilesPage(row: NodeRow): Promise<NodeRow | null> {
+    if (row.kind !== 'page' || calendarDateOf(row.path)) return null
+    const content = await readFile(this.abs(row.path), 'utf8').catch(() => null)
+    if (content === null || !isBlank(content) || !isBlank(row.content ?? '')) return null
+    const files = await this.listAttachments(row)
+    if (!files.some((file) => isFolderFileName(file.name))) return null
+    return this.pageToFolder(row, EXTERNAL)
   }
 
   /** Whether a page or folder has nodes under it. */

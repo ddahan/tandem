@@ -486,6 +486,33 @@ describe("a folder's files, as in Finder", () => {
     expect(existsSync(join(dataDir, 'Box.assets'))).toBe(false)
   })
 
+  it('makes a page with no text holding files a folder of them, opened or at start-up', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const page = await vault.createPage({ title: 'Docs', author: OWNER })
+    await vault.setTags(page.id, ['admin'])
+    await vault.addAttachment(page.id, 'a.pdf', bytes('a'))
+    const other = await vault.createPage({ title: 'Other', author: OWNER })
+    await vault.addAttachment(other.id, 'b.pdf', bytes('b'))
+    const written = await vault.createPage({ title: 'Written', content: 'Text\n', author: OWNER })
+    await vault.addAttachment(written.id, 'c.pdf', bytes('c'))
+    const blank = await vault.createPage({ title: 'Blank', author: OWNER })
+
+    // Opened: the same node, a folder now, its files its own.
+    const note = await vault.getNote(page.id)
+    expect(note.node).toMatchObject({ id: page.id, kind: 'folder', path: 'Docs', files: 1 })
+    expect(note.attachments.map((f) => f.path)).toEqual(['Docs/a.pdf'])
+    expect(note.tags).toEqual(['admin'])
+    expect(existsSync(join(dataDir, 'Docs.md'))).toBe(false)
+    expect(existsSync(join(dataDir, 'Docs.assets'))).toBe(false)
+
+    // At start-up: the others like it; a note with text, or with no files, stays a note.
+    expect(await vault.foldFilesPages()).toBe(1)
+    expect((await vault.getNode(other.id)).kind).toBe('folder')
+    expect((await vault.getNode(written.id)).kind).toBe('page')
+    expect((await vault.getNode(blank.id)).kind).toBe('page')
+    expect(await vault.foldFilesPages()).toBe(0)
+  })
+
   it('copies them with the folder, and tells when Finder changes them', async () => {
     const { vault, dataDir } = await createTestVault()
     const folder = await vault.createFolder({ title: 'Box' })

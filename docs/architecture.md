@@ -50,7 +50,9 @@ The web app and the CLI use the server's API through Hono's typed client
   `filesDirOf` says where its files are. A folder's files are those that are neither `.md`
   (pages) nor hidden (`isFolderFileName`); they are never linked, and a folder keeps them as
   one (no `.md` made). `folderToPage` moves them into the new note's `.assets/`, `pageToFolder`
-  the other way (`moveFiles`). `TreeNode.files` counts a folder's files, read from the disk on
+  the other way (`moveFiles`); `foldFilesPage` makes a page with no text holding files a folder
+  (`pageToFolder`), when `getNote` opens it and at start-up (`foldFilesPages`, after
+  `reconcile`). `TreeNode.files` counts a folder's files, read from the disk on
   each tree read (`withFiles`); the watcher's changes to a folder's files (`reconcile`) announce
   the folder (`note`) and the tree.
 - A folder without a same-named page is a folder node: to the user, a page without content
