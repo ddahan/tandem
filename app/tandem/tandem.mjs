@@ -3122,14 +3122,14 @@ var require_utils = __commonJS({
         BYTE_HEX[i] = "%" + HEX_DIGITS[i >> 4] + HEX_DIGITS[i & 15];
       }
     }
-    function percentEncodeNonAscii(cp) {
-      if (cp < 2048) {
-        return BYTE_HEX[192 | cp >> 6] + BYTE_HEX[128 | cp & 63];
+    function percentEncodeNonAscii(cp2) {
+      if (cp2 < 2048) {
+        return BYTE_HEX[192 | cp2 >> 6] + BYTE_HEX[128 | cp2 & 63];
       }
-      if (cp < 65536) {
-        return BYTE_HEX[224 | cp >> 12] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
+      if (cp2 < 65536) {
+        return BYTE_HEX[224 | cp2 >> 12] + BYTE_HEX[128 | cp2 >> 6 & 63] + BYTE_HEX[128 | cp2 & 63];
       }
-      return BYTE_HEX[240 | cp >> 18] + BYTE_HEX[128 | cp >> 12 & 63] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
+      return BYTE_HEX[240 | cp2 >> 18] + BYTE_HEX[128 | cp2 >> 12 & 63] + BYTE_HEX[128 | cp2 >> 6 & 63] + BYTE_HEX[128 | cp2 & 63];
     }
     function stringArrayToHexStripped(input2) {
       let acc = "";
@@ -3493,8 +3493,8 @@ var require_utils = __commonJS({
     function encodeFragment(input2) {
       return encodeComponent(input2, isQueryFragmentCharacter);
     }
-    function isEscapeSafe(cp) {
-      return cp >= 48 && cp <= 57 || cp >= 65 && cp <= 90 || cp >= 97 && cp <= 122 || cp === 42 || cp === 43 || cp === 45 || cp === 46 || cp === 47 || cp === 64 || cp === 95;
+    function isEscapeSafe(cp2) {
+      return cp2 >= 48 && cp2 <= 57 || cp2 >= 65 && cp2 <= 90 || cp2 >= 97 && cp2 <= 122 || cp2 === 42 || cp2 === 43 || cp2 === 45 || cp2 === 46 || cp2 === 47 || cp2 === 64 || cp2 === 95;
     }
     function normalizeQueryFragmentEncoding(input2) {
       let output2 = "";
@@ -8777,6 +8777,24 @@ var BACKUP_RETENTION_DAYS = {
 };
 function backupTierPrefix(prefix, tier) {
   return `${prefix ? `${prefix}/` : ""}${tier}/`;
+}
+
+// ../shared/src/attachments.ts
+var ATTACHMENT_REFERENCE = /(?:!?\[[^\]\n]*\]\(<?([^)>\s]+)>?(?:\s+"[^"]*")?\)|<img\b[^>]*?\bsrc="([^"]+)"[^>]*>) ?/g;
+function decodedPath(path) {
+  const plain = path.replace(/^\.\//, "");
+  try {
+    return decodeURIComponent(plain);
+  } catch {
+    return plain;
+  }
+}
+function removeAttachmentLinks(markdown, markdownPath) {
+  const target = decodedPath(markdownPath);
+  return markdown.replace(
+    ATTACHMENT_REFERENCE,
+    (all, link, src) => decodedPath(link ?? src ?? "") === target ? "" : all
+  );
 }
 
 // ../cli/src/cli.ts
@@ -33408,10 +33426,16 @@ function createApi(vault, options = {}) {
         parentId: external_exports.string().nullish(),
         title: external_exports.string().default("Untitled"),
         content: external_exports.string().optional(),
-        tags: external_exports.array(external_exports.string()).optional()
+        tags: external_exports.array(external_exports.string()).optional(),
+        /** An empty folder (Finder's New Folder): writing in it makes it a page. */
+        folder: external_exports.boolean().optional()
       })
     ),
-    async (c) => c.json(await vault.createPage({ ...c.req.valid("json"), author: authorOf(c) }), 201)
+    async (c) => {
+      const { folder, ...input2 } = c.req.valid("json");
+      if (folder) return c.json(await vault.createFolder(input2), 201);
+      return c.json(await vault.createPage({ ...input2, author: authorOf(c) }), 201);
+    }
   ).get(
     "/notes/:id",
     zValidator2("param", idParam),
@@ -33469,6 +33493,14 @@ function createApi(vault, options = {}) {
       external_exports.object({ parentId: external_exports.string().nullable(), index: external_exports.number().int().min(0).optional() })
     ),
     async (c) => c.json(await vault.move(c.req.valid("param").id, c.req.valid("json"), authorOf(c)))
+  ).post(
+    "/nodes/:id/copy",
+    zValidator2("param", idParam),
+    zValidator2(
+      "json",
+      external_exports.object({ parentId: external_exports.string().nullable(), index: external_exports.number().int().min(0).optional() })
+    ),
+    async (c) => c.json(await vault.copy(c.req.valid("param").id, c.req.valid("json"), authorOf(c)), 201)
   ).delete(
     "/nodes/:id",
     zValidator2("param", idParam),
@@ -33539,6 +33571,32 @@ function createApi(vault, options = {}) {
         await vault.addAttachment(c.req.valid("param").id, name || file2.name, data),
         201
       );
+    }
+  ).post(
+    "/notes/:id/attachments/transfer",
+    zValidator2("param", idParam),
+    zValidator2(
+      "json",
+      external_exports.object({
+        fromId: external_exports.string().min(1),
+        names: external_exports.array(external_exports.string().min(1)).min(1).max(500),
+        move: external_exports.boolean().optional()
+      })
+    ),
+    async (c) => c.json(
+      await vault.transferAttachments(
+        c.req.valid("param").id,
+        c.req.valid("json"),
+        authorOf(c)
+      )
+    )
+  ).patch(
+    "/notes/:id/attachments/:name",
+    zValidator2("param", external_exports.object({ id: external_exports.string().min(1), name: external_exports.string().min(1) })),
+    zValidator2("json", external_exports.object({ name: external_exports.string().trim().min(1).max(200) })),
+    async (c) => {
+      const { id, name } = c.req.valid("param");
+      return c.json(await vault.renameAttachment(id, name, c.req.valid("json").name, authorOf(c)));
     }
   ).delete(
     "/notes/:id/attachments/:name",
@@ -51682,7 +51740,7 @@ async function openDatabase(path, restoreFrom, options = {}) {
 // ../server/src/vault/vault.ts
 import { EventEmitter } from "node:events";
 import { existsSync as existsSync9 } from "node:fs";
-import { mkdir as mkdir5, readdir as readdir4, readFile as readFile5, rename as rename3, rm as rm3, stat as stat4 } from "node:fs/promises";
+import { copyFile, cp, mkdir as mkdir5, readdir as readdir4, readFile as readFile5, rename as rename3, rm as rm3, stat as stat4 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 
 // ../../node_modules/.pnpm/nanoid@6.0.2/node_modules/nanoid/url-alphabet/index.js
@@ -54469,13 +54527,13 @@ function foldline(aLine) {
   let result = "";
   let line = aLine || "", pos = 0, line_length = 0;
   while (line.length) {
-    let cp = line.codePointAt(pos);
-    if (cp < 128) ++line_length;
-    else if (cp < 2048) line_length += 2;
-    else if (cp < 65536) line_length += 3;
+    let cp2 = line.codePointAt(pos);
+    if (cp2 < 128) ++line_length;
+    else if (cp2 < 2048) line_length += 2;
+    else if (cp2 < 65536) line_length += 3;
     else line_length += 4;
     if (line_length < ICALmodule.foldLength + 1)
-      pos += cp > 65535 ? 2 : 1;
+      pos += cp2 > 65535 ? 2 : 1;
     else {
       result += ICALmodule.newLineChar + " " + line.slice(0, Math.max(0, pos));
       line = line.slice(Math.max(0, pos));
@@ -60731,6 +60789,21 @@ var DatabaseStore = class {
     return this.get(id);
   }
   /** Deletes the databases of these pages (deleted for good). */
+  /**
+   * A copy of database `id` (columns, view, rows) for page `nodeId`, when it is page `ownerId`'s
+   * own (a block showing another page's database shows it still). Its new id, or null.
+   */
+  async duplicate(id, ownerId, nodeId) {
+    const record2 = await this.db.select().from(databases).where(eq(databases.id, id)).get();
+    if (!record2 || record2.nodeId !== ownerId) return null;
+    const now = this.now();
+    const copy = newId3();
+    await this.db.insert(databases).values({ ...record2, id: copy, nodeId, createdAt: now, updatedAt: now });
+    const rows = await this.db.select().from(databaseRows).where(eq(databaseRows.databaseId, id));
+    if (rows.length)
+      await this.db.insert(databaseRows).values(rows.map((row) => Object.assign(row, { id: newId3(), databaseId: copy })));
+    return copy;
+  }
   async deleteForNodes(nodeIds) {
     if (nodeIds.length) await this.db.delete(databases).where(inArray(databases.nodeId, nodeIds));
   }
@@ -61473,17 +61546,44 @@ var Vault = class {
       if (newDir !== dirnameOf(row.path)) {
         await this.relocate(row, newDir, titleFromPath(row.path), author);
       }
-      const moved = await this.requireRow(id);
-      const siblings = (await this.allRows()).filter((r) => dirnameOf(r.path) === newDir && r.id !== id).toSorted(byPosition);
-      const index2 = Math.max(0, Math.min(target.index ?? siblings.length, siblings.length));
-      siblings.splice(index2, 0, moved);
-      for (const [position, sibling] of siblings.entries()) {
-        if (sibling.position !== position) {
-          await this.db.update(nodes).set({ position }).where(eq(nodes.id, sibling.id));
-        }
-      }
+      await this.placeAt(await this.requireRow(id), newDir, target.index);
       this.changed({ type: "tree" });
       return this.nodeOf(await this.requireRow(id));
+    });
+  }
+  /**
+   * Copies a node under `parentId` (null: the root) at `index` (default: last), with its child
+   * pages, attachments, tags, icon and databases (copied too: the copy's blocks show its own).
+   * In its own folder the copy is "<title> copy" (as Finder names one); elsewhere it keeps its
+   * title, numbered when taken. The copies are new pages: their lines keep their authors, their
+   * history starts with them, and links to the original still lead to it.
+   */
+  async copy(id, target, author) {
+    return this.lock.run(async () => {
+      const row = await this.requireRow(id);
+      const newDir = await this.dirOfParent(target.parentId);
+      const base = row.kind === "page" ? childrenDirOf(row.path) : row.path;
+      if (newDir === base || newDir.startsWith(`${base}/`)) {
+        throw new ValidationError("A page cannot be copied inside itself");
+      }
+      const title = titleFromPath(row.path);
+      const wanted = newDir === dirnameOf(row.path) ? copyName(title) : title;
+      const name = uniqueName(wanted, "", await this.takenNames(newDir));
+      const newBase = joinPath(newDir, name);
+      const subtree = (await this.subtreeOf(row)).toSorted(
+        (a, b) => a.path.split("/").length - b.path.split("/").length
+      );
+      let copied = null;
+      for (const source of subtree) {
+        const top = source.id === row.id;
+        const suffix = top ? "" : source.path.slice(base.length);
+        const path = top ? `${newBase}${row.kind === "page" ? ".md" : ""}` : `${newBase}${suffix}`;
+        const next = await this.copyRow(source.id, path, author, top ? { title, name } : null);
+        if (top) copied = next;
+      }
+      await this.placeAt(copied, newDir, target.index);
+      this.changed({ type: "tree" });
+      return this.nodeOf(await this.requireRow(copied.id));
     });
   }
   /** Moves a node (with its child pages, attachments and history) to the trash. */
@@ -62118,9 +62218,7 @@ ${rest2}` : `${block}
   async deleteAttachment(id, name, author) {
     return this.lock.run(async () => {
       const row = await this.requireRow(id);
-      if (name.includes("/") || name.includes("\\") || name === ".." || isIgnoredName(name)) {
-        throw new ValidationError(`Not an attachment name: ${name}`);
-      }
+      checkAttachmentName(name);
       const dir = assetsDirOf(row.path);
       const path = joinPath(dir, name);
       const info = row.kind === "page" ? await stat4(this.abs(path)).catch(() => null) : null;
@@ -62128,14 +62226,103 @@ ${rest2}` : `${block}
       await rm3(this.abs(path));
       if (!(await readdir4(this.abs(dir))).length) await rm3(this.abs(dir), { recursive: true });
       await this.indexPage(row);
-      this.dirty = true;
-      this.changed({
-        type: "note",
-        id: row.id,
-        hash: row.hash ?? hashContent(row.content ?? ""),
-        author
-      });
+      this.attachmentsChanged(row, author);
       return { deleted: path };
+    });
+  }
+  /**
+   * Renames one of a note's attachments (in its `.assets/` folder). Only the file: the note's
+   * links follow in the app, which writes the note (an open editor would otherwise save over
+   * them). Refused when the name is taken.
+   */
+  async renameAttachment(id, name, newName, author) {
+    return this.lock.run(async () => {
+      const row = await this.requireRow(id);
+      checkAttachmentName(name);
+      const next = sanitizeFileName(newName);
+      const dir = assetsDirOf(row.path);
+      const info = row.kind === "page" ? await stat4(this.abs(joinPath(dir, name))).catch(() => null) : null;
+      if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`);
+      if (next !== name) {
+        const caseOnly = next.toLowerCase() === name.toLowerCase();
+        const taken = new Set((await readdir4(this.abs(dir))).map((n) => n.toLowerCase()));
+        if (!caseOnly && taken.has(next.toLowerCase()))
+          throw new ConflictError(`"${next}" already exists in this note`);
+        const temporary = `.${nanoid3(6)}.tandem-tmp`;
+        await rename3(this.abs(joinPath(dir, name)), this.abs(joinPath(dir, temporary)));
+        await rename3(this.abs(joinPath(dir, temporary)), this.abs(joinPath(dir, next)));
+      }
+      await this.indexPage(row);
+      this.attachmentsChanged(row, author);
+      const after = await stat4(this.abs(joinPath(dir, next)));
+      return toAttachment(row.path, next, after.size, after.mtimeMs);
+    });
+  }
+  /**
+   * Copies (or moves, `move`) attachments of note `fromId` to note `toId`'s, under names free
+   * there (a copy in its own note is "<name> copy"). A moved file leaves its note, with its links
+   * and images (as `author`). Linking the new ones is the caller's (the app adds them where it
+   * pastes them). Returns them, in the order given.
+   */
+  async transferAttachments(toId, input2, author) {
+    return this.lock.run(async () => {
+      const from = await this.requireRow(input2.fromId);
+      for (const name of input2.names) checkAttachmentName(name);
+      if (input2.move && toId === input2.fromId) {
+        const all = await this.listAttachments(from);
+        return input2.names.flatMap((name) => all.filter((a) => a.name === name));
+      }
+      const fromDir = assetsDirOf(from.path);
+      const to = await this.writablePage(toId, EXTERNAL);
+      const toDir = assetsDirOf(to.path);
+      await mkdir5(this.abs(toDir), { recursive: true });
+      const result = [];
+      const moved = [];
+      for (const name of input2.names) {
+        const source = joinPath(fromDir, name);
+        const info = from.kind === "page" ? await stat4(this.abs(source)).catch(() => null) : null;
+        if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${from.path}`);
+        const dot = name.lastIndexOf(".");
+        const base = dot > 0 ? name.slice(0, dot) : name;
+        const extension = dot > 0 ? name.slice(dot) : "";
+        const taken = new Set((await readdir4(this.abs(toDir))).map((n) => n.toLowerCase()));
+        const next = uniqueName(to.id === from.id ? copyName(base) : base, extension, taken);
+        const target = this.abs(joinPath(toDir, next));
+        if (input2.move) {
+          await rename3(this.abs(source), target);
+          moved.push(toAttachment(from.path, name, info.size, info.mtimeMs));
+        } else await copyFile(this.abs(source), target);
+        const after = await stat4(target);
+        result.push(toAttachment(to.path, next, after.size, after.mtimeMs));
+      }
+      await this.indexPage(await this.requireRow(to.id));
+      this.attachmentsChanged(await this.requireRow(to.id), author);
+      if (moved.length) {
+        if (!(await readdir4(this.abs(fromDir))).length)
+          await rm3(this.abs(fromDir), { recursive: true });
+        const page = await this.freshPage(from.id);
+        let content = page.content ?? "";
+        for (const file2 of moved) content = removeAttachmentLinks(content, file2.markdownPath);
+        content = content.replace(/\n{3,}/g, "\n\n").replace(/\s+$/, content.trim() ? "\n" : "");
+        if (content !== page.content) await this.saveOrFold(page, content, author);
+        else {
+          await this.indexPage(page);
+          this.attachmentsChanged(page, author);
+        }
+      }
+      return result;
+    });
+  }
+  /**
+   * A note's attachments changed, not its text: its hash is the same (an editor reads nothing
+   * again), and its side panel's Files follows.
+   */
+  attachmentsChanged(row, author) {
+    this.changed({
+      type: "note",
+      id: row.id,
+      hash: row.hash ?? hashContent(row.content ?? ""),
+      author
     });
   }
   async updateSettings(patch) {
@@ -62429,9 +62616,9 @@ ${rest2}` : `${block}
   async rowByPath(path) {
     return await this.db.select().from(nodes).where(sql`lower(${nodes.path}) = ${path.toLowerCase()}`).get();
   }
-  async insertFolder(path, now) {
+  async insertFolder(path, now, id = nanoid3(12)) {
     const row = {
-      id: nanoid3(12),
+      id,
       kind: "folder",
       path,
       position: await this.nextPosition(dirnameOf(path)),
@@ -62620,6 +62807,80 @@ ${rest2}` : `${block}
     }
     for (const page of movedPages) await this.indexPage(await this.requirePage(page.id));
   }
+  /** Puts a node at `index` (default: last) among the nodes of `dir`, renumbering them. */
+  async placeAt(row, dir, index2) {
+    const siblings = (await this.allRows()).filter((r) => dirnameOf(r.path) === dir && r.id !== row.id).toSorted(byPosition);
+    const at = Math.max(0, Math.min(index2 ?? siblings.length, siblings.length));
+    siblings.splice(at, 0, row);
+    for (const [position, sibling] of siblings.entries()) {
+      if (sibling.position !== position) {
+        await this.db.update(nodes).set({ position }).where(eq(nodes.id, sibling.id));
+      }
+    }
+  }
+  /**
+   * Copies one node of a subtree to `path` (its parent folder made when needed): a page's file
+   * (read again from the disk), attachments, tags, icon and databases, in a new row at the same
+   * position among its siblings. `renamed`: the top of the copy, under a new title, whose own
+   * attachment links follow its new attachments folder.
+   */
+  async copyRow(id, path, author, renamed) {
+    const source = await this.requireRow(id);
+    const now = this.now();
+    const newId4 = nanoid3(12);
+    let row;
+    if (source.kind === "folder") {
+      await mkdir5(this.abs(path), { recursive: true });
+      row = await this.insertFolder(path, now, newId4);
+    } else {
+      const fresh = await this.freshPage(id);
+      const original = fresh.content ?? "";
+      let content = original;
+      if (renamed && renamed.title !== renamed.name)
+        content = rewriteAssetLinks(content, renamed.title, renamed.name);
+      for (const databaseId of databaseIdsIn(original)) {
+        const copy = await this.databases.duplicate(databaseId, id, newId4);
+        if (copy) content = replaceDatabaseBlock(content, databaseId, copy);
+      }
+      await atomicWrite(this.abs(path), content);
+      const assets = this.abs(assetsDirOf(fresh.path));
+      if (existsSync9(assets)) await cp(assets, this.abs(assetsDirOf(path)), { recursive: true });
+      const info = await statFile(this.abs(path));
+      row = {
+        ...fresh,
+        id: newId4,
+        path,
+        createdAt: now,
+        updatedAt: now,
+        content,
+        hash: hashContent(content),
+        mtime: info?.mtime ?? null,
+        size: info?.size ?? null,
+        lastAuthor: author,
+        lastSaveAt: now,
+        pendingSnapshot: content !== "",
+        // The same lines, by the same authors; changed ones (links rewritten) by `author`.
+        blame: content === original ? fresh.blame : JSON.stringify(updateBlame(original, parseBlame(fresh.blame), content, author, now)),
+        icon: null
+      };
+      await this.db.insert(nodes).values(row);
+    }
+    await this.db.update(nodes).set({ position: source.position }).where(eq(nodes.id, newId4));
+    const sourceTags = await this.tagsOf(id);
+    if (sourceTags.length) await this.writeTags(newId4, sourceTags);
+    let icon = source.icon;
+    if (icon?.startsWith("image:")) {
+      const file2 = icon.slice(6);
+      const copy = `${newId4}-${now}.${file2.split(".").pop()}`;
+      const from = join10(this.metaDir, "icons", file2);
+      icon = existsSync9(from) ? `image:${copy}` : null;
+      if (icon) await cp(from, join10(this.metaDir, "icons", copy));
+    }
+    if (icon) await this.db.update(nodes).set({ icon }).where(eq(nodes.id, newId4));
+    row = { ...row, icon, position: source.position };
+    if (row.kind === "page") await this.indexPage(row);
+    return row;
+  }
   /** Removes a page's children folder when its last child left it. */
   async cleanChildrenDir(dir) {
     if (!dir) return;
@@ -62789,6 +63050,32 @@ function toAttachment(pagePath, name, size, modified) {
     modified: Math.floor(modified),
     isImage: isImageFile(name)
   };
+}
+function replaceDatabaseBlock(content, from, to) {
+  return content.replace(
+    new RegExp(
+      `^(\`\`\`database[ 	]*
+(?:[^
+]*
+)*?id:[ 	]*)${escapeRegExp(from)}(?=[ 	]*$)`,
+      "gm"
+    ),
+    `$1${to}`
+  );
+}
+function copyName(name) {
+  return / copy(?: \d+)?$/.test(name) ? name.replace(/ \d+$/, "") : sanitizeTitle(`${name} copy`);
+}
+function checkAttachmentName(name) {
+  if (name.includes("/") || name.includes("\\") || name === ".." || isIgnoredName(name)) {
+    throw new ValidationError(`Not an attachment name: ${name}`);
+  }
+}
+function sanitizeFileName(input2) {
+  const dot = input2.lastIndexOf(".");
+  const extension = dot > 0 ? input2.slice(dot + 1).replace(/[^a-zA-Z0-9]/g, "") : "";
+  const base = sanitizeTitle(dot > 0 ? input2.slice(0, dot) : input2);
+  return extension ? `${base}.${extension}` : base;
 }
 function escapeRegExp(text4) {
   return text4.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
