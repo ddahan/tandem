@@ -8820,7 +8820,7 @@ Writing (content from arguments, --file, or standard input)
   move <note> [--to <parent>]   move under another page or folder (default: the root)
   delete <note>                 move to the trash
   restore <note> <version-id>   restore a version
-  attach <note> <file>          attach a file (--name, --insert to append its link)
+  attach <note> <file>          attach a file (--name, --insert to append its link; a folder keeps it)
   daily [content]               today's daily note (created if needed), or --date YYYY-MM-DD;
                                 with content (or --file), added at its end
 
@@ -9550,7 +9550,7 @@ ${note.content.replace(/\n$/, "")}`);
         client.notes[":id"].attachments.$post({ param: { id: node2.id }, form: { file: file2, name } })
       );
       const markdown = attachment.isImage ? `![${attachment.name}](${attachment.markdownPath})` : `[${attachment.name}](${attachment.markdownPath})`;
-      if (values.insert)
+      if (values.insert && node2.kind !== "folder")
         await call(
           client.notes[":id"].append.$post({ param: { id: node2.id }, json: { content: markdown } })
         );
@@ -44690,7 +44690,7 @@ ${items.filter((item) => item.date === d).map(agendaLine).join("\n")}`
     "attach_file",
     {
       title: "Attach a file",
-      description: "Stores a file (base64) in the note's attachments folder and returns the Markdown to reference it. Set insert to append that Markdown to the note.",
+      description: "Stores a file (base64) in the note's attachments folder and returns the Markdown to reference it. Set insert to append that Markdown to the note. A folder keeps the file itself, as Finder does (no note is made, insert is ignored).",
       inputSchema: {
         note: ref,
         fileName: external_exports.string(),
@@ -44706,7 +44706,7 @@ ${items.filter((item) => item.date === d).map(agendaLine).join("\n")}`
         Buffer.from(base643, "base64")
       );
       const markdown = attachment.isImage ? `![${attachment.name}](${attachment.markdownPath})` : `[${attachment.name}](${attachment.markdownPath})`;
-      if (insert) await vault.appendContent(node2.id, markdown, author);
+      if (insert && node2.kind !== "folder") await vault.appendContent(node2.id, markdown, author);
       return text(markdown);
     })
   );
@@ -61114,22 +61114,28 @@ var Vault = class {
   async tree() {
     const rows = await this.allRows();
     const owners = ownersByDir(rows);
-    return rows.map((row) => toTreeNode(row, owners));
+    return Promise.all(rows.map((row) => this.withFiles(toTreeNode(row, owners))));
   }
   async getNode(id) {
     const row = await this.requireRow(id);
-    return toTreeNode(row, ownersByDir(await this.allRows()));
+    return this.withFiles(toTreeNode(row, ownersByDir(await this.allRows())));
+  }
+  /** A folder's node with how many files it holds (read from the disk: Finder may add some). */
+  async withFiles(node2) {
+    if (node2.kind !== "folder") return node2;
+    const entries = await readdir4(this.abs(node2.path), { withFileTypes: true }).catch(() => []);
+    return { ...node2, files: entries.filter((e) => e.isFile() && isFolderFileName(e.name)).length };
   }
   async getNote(id) {
     return this.lock.run(async () => {
       let row = await this.requireRow(id);
       if (row.kind === "folder") {
         return {
-          node: toTreeNode(row, ownersByDir(await this.allRows())),
+          node: await this.withFiles(toTreeNode(row, ownersByDir(await this.allRows()))),
           content: "",
           hash: hashContent(""),
           tags: await this.tagsOf(row.id),
-          attachments: [],
+          attachments: await this.listAttachments(row),
           lastAuthor: row.lastAuthor
         };
       }
@@ -61354,7 +61360,7 @@ var Vault = class {
   }
   async attachments(id) {
     const row = await this.requireRow(id);
-    return row.kind === "folder" ? [] : this.listAttachments(row);
+    return this.listAttachments(row);
   }
   async trashList() {
     const rows = await this.db.select().from(trash).orderBy(desc(trash.deletedAt));
@@ -62196,19 +62202,22 @@ ${rest2}` : `${block}
   }
   async addAttachment(id, fileName, data) {
     return this.lock.run(async () => {
-      const row = await this.writablePage(id, EXTERNAL);
-      const dir = assetsDirOf(row.path);
+      const found = await this.requireRow(id);
+      const row = found.kind === "folder" ? found : await this.freshPage(id);
+      const dir = filesDirOf(row);
       await mkdir5(this.abs(dir), { recursive: true });
       const dot = fileName.lastIndexOf(".");
       const base = sanitizeTitle(dot > 0 ? fileName.slice(0, dot) : fileName);
       const extension = dot > 0 ? `.${fileName.slice(dot + 1).replace(/[^a-zA-Z0-9]/g, "").toLowerCase()}` : "";
+      if (row.kind === "folder") checkFolderFileName(`${base}${extension}`);
       const existing = new Set((await readdir4(this.abs(dir))).map((n) => n.toLowerCase()));
       const name = uniqueName(base, extension === "." ? "" : extension, existing);
       await atomicWrite(this.abs(joinPath(dir, name)), data);
-      await this.indexPage(row);
+      if (row.kind === "page") await this.indexPage(row);
+      else this.attachmentsChanged(row, EXTERNAL);
       this.dirty = true;
       const info = await stat4(this.abs(joinPath(dir, name)));
-      return toAttachment(row.path, name, info.size, info.mtimeMs);
+      return toAttachment(row, name, info.size, info.mtimeMs);
     });
   }
   /**
@@ -62218,14 +62227,16 @@ ${rest2}` : `${block}
   async deleteAttachment(id, name, author) {
     return this.lock.run(async () => {
       const row = await this.requireRow(id);
-      checkAttachmentName(name);
-      const dir = assetsDirOf(row.path);
+      checkAttachmentName(name, row);
+      const dir = filesDirOf(row);
       const path = joinPath(dir, name);
-      const info = row.kind === "page" ? await stat4(this.abs(path)).catch(() => null) : null;
+      const info = await stat4(this.abs(path)).catch(() => null);
       if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`);
       await rm3(this.abs(path));
-      if (!(await readdir4(this.abs(dir))).length) await rm3(this.abs(dir), { recursive: true });
-      await this.indexPage(row);
+      if (row.kind === "page") {
+        if (!(await readdir4(this.abs(dir))).length) await rm3(this.abs(dir), { recursive: true });
+        await this.indexPage(row);
+      }
       this.attachmentsChanged(row, author);
       return { deleted: path };
     });
@@ -62238,24 +62249,27 @@ ${rest2}` : `${block}
   async renameAttachment(id, name, newName, author) {
     return this.lock.run(async () => {
       const row = await this.requireRow(id);
-      checkAttachmentName(name);
+      checkAttachmentName(name, row);
       const next = sanitizeFileName(newName);
-      const dir = assetsDirOf(row.path);
-      const info = row.kind === "page" ? await stat4(this.abs(joinPath(dir, name))).catch(() => null) : null;
+      if (row.kind === "folder") checkFolderFileName(next);
+      const dir = filesDirOf(row);
+      const info = await stat4(this.abs(joinPath(dir, name))).catch(() => null);
       if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`);
       if (next !== name) {
         const caseOnly = next.toLowerCase() === name.toLowerCase();
         const taken = new Set((await readdir4(this.abs(dir))).map((n) => n.toLowerCase()));
         if (!caseOnly && taken.has(next.toLowerCase()))
-          throw new ConflictError(`"${next}" already exists in this note`);
+          throw new ConflictError(
+            `"${next}" already exists in this ${row.kind === "page" ? "note" : "folder"}`
+          );
         const temporary = `.${nanoid3(6)}.tandem-tmp`;
         await rename3(this.abs(joinPath(dir, name)), this.abs(joinPath(dir, temporary)));
         await rename3(this.abs(joinPath(dir, temporary)), this.abs(joinPath(dir, next)));
       }
-      await this.indexPage(row);
+      if (row.kind === "page") await this.indexPage(row);
       this.attachmentsChanged(row, author);
       const after = await stat4(this.abs(joinPath(dir, next)));
-      return toAttachment(row.path, next, after.size, after.mtimeMs);
+      return toAttachment(row, next, after.size, after.mtimeMs);
     });
   }
   /**
@@ -62267,20 +62281,22 @@ ${rest2}` : `${block}
   async transferAttachments(toId, input2, author) {
     return this.lock.run(async () => {
       const from = await this.requireRow(input2.fromId);
-      for (const name of input2.names) checkAttachmentName(name);
+      for (const name of input2.names) checkAttachmentName(name, from);
       if (input2.move && toId === input2.fromId) {
         const all = await this.listAttachments(from);
         return input2.names.flatMap((name) => all.filter((a) => a.name === name));
       }
-      const fromDir = assetsDirOf(from.path);
-      const to = await this.writablePage(toId, EXTERNAL);
-      const toDir = assetsDirOf(to.path);
+      const fromDir = filesDirOf(from);
+      const found = await this.requireRow(toId);
+      const to = found.kind === "folder" ? found : await this.freshPage(toId);
+      if (to.kind === "folder") for (const name of input2.names) checkFolderFileName(name);
+      const toDir = filesDirOf(to);
       await mkdir5(this.abs(toDir), { recursive: true });
       const result = [];
       const moved = [];
       for (const name of input2.names) {
         const source = joinPath(fromDir, name);
-        const info = from.kind === "page" ? await stat4(this.abs(source)).catch(() => null) : null;
+        const info = await stat4(this.abs(source)).catch(() => null);
         if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${from.path}`);
         const dot = name.lastIndexOf(".");
         const base = dot > 0 ? name.slice(0, dot) : name;
@@ -62290,14 +62306,15 @@ ${rest2}` : `${block}
         const target = this.abs(joinPath(toDir, next));
         if (input2.move) {
           await rename3(this.abs(source), target);
-          moved.push(toAttachment(from.path, name, info.size, info.mtimeMs));
+          moved.push(toAttachment(from, name, info.size, info.mtimeMs));
         } else await copyFile(this.abs(source), target);
         const after = await stat4(target);
-        result.push(toAttachment(to.path, next, after.size, after.mtimeMs));
+        result.push(toAttachment(to, next, after.size, after.mtimeMs));
       }
-      await this.indexPage(await this.requireRow(to.id));
+      if (to.kind === "page") await this.indexPage(await this.requireRow(to.id));
       this.attachmentsChanged(await this.requireRow(to.id), author);
-      if (moved.length) {
+      if (moved.length && from.kind === "folder") this.attachmentsChanged(from, author);
+      else if (moved.length) {
         if (!(await readdir4(this.abs(fromDir))).length)
           await rm3(this.abs(fromDir), { recursive: true });
         const page = await this.freshPage(from.id);
@@ -62318,6 +62335,7 @@ ${rest2}` : `${block}
    * again), and its side panel's Files follows.
    */
   attachmentsChanged(row, author) {
+    if (row.kind === "folder") this.changed({ type: "tree" });
     this.changed({
       type: "note",
       id: row.id,
@@ -62389,11 +62407,20 @@ ${rest2}` : `${block}
   async reconcile(changedPaths = []) {
     return this.lock.run(async () => {
       await this.reconcileInternal();
+      const folders = /* @__PURE__ */ new Set();
       for (const path of changedPaths) {
         const index2 = path.indexOf(".assets");
-        if (index2 === -1) continue;
+        if (index2 === -1) {
+          const name = path.split("/").pop() ?? "";
+          if (isFolderFileName(name)) folders.add(dirnameOf(path));
+          continue;
+        }
         const row = await this.db.select().from(nodes).where(eq(nodes.path, `${path.slice(0, index2)}.md`)).get();
         if (row) await this.indexPage(row);
+      }
+      for (const dir of folders) {
+        const row = dir ? await this.rowByPath(dir) : void 0;
+        if (row?.kind === "folder") this.attachmentsChanged(row, EXTERNAL);
       }
     });
   }
@@ -62491,10 +62518,14 @@ ${rest2}` : `${block}
     if (isBlank(content) && await this.hasChildren(row)) return this.pageToFolder(row, author);
     return this.saveInternal(row, content, author, { write: true });
   }
-  /** Typing in a folder: its `.md` is created (empty), same node (id, icon, place, history). */
-  async folderToPage(row, author) {
+  /**
+   * Typing in a folder: its `.md` is created (empty), same node (id, icon, place, history). Its
+   * files become the note's attachments (a note's files are in its `.assets/`).
+   */
+  async folderToPage(row, author, moved = []) {
     const path = `${row.path}.md`;
     await atomicWrite(this.abs(path), "");
+    moved.push(...await this.moveFiles(row.path, assetsDirOf(path), isFolderFileName));
     const info = await statFile(this.abs(path));
     const now = this.now();
     await this.db.update(nodes).set({
@@ -62520,6 +62551,9 @@ ${rest2}` : `${block}
   async pageToFolder(row, author) {
     if (row.pendingSnapshot) await this.snapshot(row);
     await rm3(this.abs(row.path), { force: true });
+    const assets = assetsDirOf(row.path);
+    await this.moveFiles(assets, childrenDirOf(row.path), isFolderFileName);
+    await removeIfEmpty(this.abs(assets));
     const now = this.now();
     await this.db.update(nodes).set({
       kind: "folder",
@@ -62726,19 +62760,43 @@ ${rest2}` : `${block}
     }
   }
   async listAttachments(row) {
-    const dir = this.abs(assetsDirOf(row.path));
+    const dir = this.abs(filesDirOf(row));
+    const keep = row.kind === "folder" ? isFolderFileName : (name) => !isIgnoredName(name);
     let names;
     try {
-      names = (await readdir4(dir)).filter((name) => !isIgnoredName(name));
+      names = (await readdir4(dir)).filter(keep);
     } catch {
       return [];
     }
     const result = [];
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       const info = await stat4(join10(dir, name)).catch(() => null);
-      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size, info.mtimeMs));
+      if (info?.isFile()) result.push(toAttachment(row, name, info.size, info.mtimeMs));
     }
     return result;
+  }
+  /**
+   * Moves the files of `fromDir` (those `keep` accepts) into `toDir`, under names free there:
+   * a folder's files becoming a note's attachments, or the other way. Returns [old, new] names.
+   */
+  async moveFiles(fromDir, toDir, keep) {
+    const entries = await readdir4(this.abs(fromDir), { withFileTypes: true }).catch(() => []);
+    const files = entries.filter((e) => e.isFile() && keep(e.name)).map((e) => e.name);
+    const moved = [];
+    if (!files.length) return moved;
+    await mkdir5(this.abs(toDir), { recursive: true });
+    for (const name of files) {
+      const taken = new Set((await readdir4(this.abs(toDir))).map((n) => n.toLowerCase()));
+      const dot = name.lastIndexOf(".");
+      const next = uniqueName(
+        dot > 0 ? name.slice(0, dot) : name,
+        dot > 0 ? name.slice(dot) : "",
+        taken
+      );
+      await rename3(this.abs(joinPath(fromDir, name)), this.abs(joinPath(toDir, next)));
+      moved.push([name, next]);
+    }
+    return moved;
   }
   /**
    * Renames and/or moves a node to `newDir/newName`, with its child pages and attachments, then
@@ -62831,6 +62889,14 @@ ${rest2}` : `${block}
     let row;
     if (source.kind === "folder") {
       await mkdir5(this.abs(path), { recursive: true });
+      const entries = await readdir4(this.abs(source.path), { withFileTypes: true }).catch(() => []);
+      for (const entry2 of entries) {
+        if (entry2.isFile() && isFolderFileName(entry2.name))
+          await copyFile(
+            this.abs(joinPath(source.path, entry2.name)),
+            this.abs(joinPath(path, entry2.name))
+          );
+      }
       row = await this.insertFolder(path, now, newId4);
     } else {
       const fresh = await this.freshPage(id);
@@ -63041,11 +63107,22 @@ function searchResult(node2, snippet, attachments, tagList) {
     icon: node2.icon
   };
 }
-function toAttachment(pagePath, name, size, modified) {
+function filesDirOf(row) {
+  return row.kind === "folder" ? row.path : assetsDirOf(row.path);
+}
+function isFolderFileName(name) {
+  return !isIgnoredName(name) && !name.toLowerCase().endsWith(".md");
+}
+function checkFolderFileName(name) {
+  if (name.toLowerCase().endsWith(".md"))
+    throw new ValidationError(`A Markdown file in a folder is a page: ${name}`);
+}
+function toAttachment(row, name, size, modified) {
+  const dir = row.kind === "folder" ? titleFromPath(row.path) : `${titleFromPath(row.path)}.assets`;
   return {
     name,
-    markdownPath: encodeMarkdownPath(`${titleFromPath(pagePath)}.assets/${name}`),
-    path: joinPath(assetsDirOf(pagePath), name),
+    markdownPath: encodeMarkdownPath(`${dir}/${name}`),
+    path: joinPath(filesDirOf(row), name),
     size,
     modified: Math.floor(modified),
     isImage: isImageFile(name)
@@ -63066,10 +63143,11 @@ function replaceDatabaseBlock(content, from, to) {
 function copyName(name) {
   return / copy(?: \d+)?$/.test(name) ? name.replace(/ \d+$/, "") : sanitizeTitle(`${name} copy`);
 }
-function checkAttachmentName(name) {
+function checkAttachmentName(name, row) {
   if (name.includes("/") || name.includes("\\") || name === ".." || isIgnoredName(name)) {
     throw new ValidationError(`Not an attachment name: ${name}`);
   }
+  if (row?.kind === "folder") checkFolderFileName(name);
 }
 function sanitizeFileName(input2) {
   const dot = input2.lastIndexOf(".");
