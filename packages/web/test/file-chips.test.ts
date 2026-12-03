@@ -11,6 +11,8 @@ import {
   attachmentNames,
   deletedFilesKey,
   fileDeletedChange,
+  foreignFiles,
+  retargetFiles,
   type DeletedFilesMeta,
 } from '../app/editor/file-chips'
 import { normalizeMarkdown } from '../app/utils/markdown-paths'
@@ -273,5 +275,50 @@ describe('a file deleted from the Files panel', () => {
       ],
     })
     expect(linked(e)).not.toContain('kept.txt')
+  })
+})
+
+describe('files pasted from another note, and renamed', () => {
+  const OTHER = '/files/B.assets/'
+
+  it("finds the other notes' files a document shows", () => {
+    const e = setup(
+      [
+        `![a.png](${OTHER}a.png)`,
+        '',
+        `[b.pdf](${OTHER}b.pdf) and [own.pdf](${PREFIX}own.pdf) and [site](https://x.org/a.assets/c)`,
+      ].join('\n'),
+    )
+    expect([...foreignFiles(e.state.doc, PREFIX)].toSorted()).toEqual([
+      `${OTHER}a.png`,
+      `${OTHER}b.pdf`,
+    ])
+  })
+
+  it('points images and links to their new addresses, a link named after its file renamed', () => {
+    const e = setup(
+      [
+        `![a.png](${OTHER}a.png)`,
+        '',
+        `[b.pdf](${OTHER}b.pdf) and [Report](${OTHER}b.pdf) end`,
+      ].join('\n'),
+    )
+    const tr = retargetFiles(
+      e.state,
+      new Map([
+        [`${OTHER}a.png`, `${PREFIX}a%202.png`],
+        [`${OTHER}b.pdf`, `${PREFIX}c.pdf`],
+      ]),
+    )
+    e.view.dispatch(tr!)
+    expect(foreignFiles(e.state.doc, PREFIX).size).toBe(0)
+    expect(linked(e)).toEqual(['a 2.png', 'c.pdf'])
+    expect(text(e)).toBe('c.pdf and Report end')
+    let alt = ''
+    e.state.doc.descendants((node) => {
+      if (node.type.name === 'image') alt = node.attrs.alt as string
+    })
+    expect(alt).toBe('a 2.png')
+    expect(retargetFiles(e.state, new Map([['/files/none', '/files/x']]))).toBeNull()
   })
 })

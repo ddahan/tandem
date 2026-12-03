@@ -20,6 +20,7 @@ const row = inject(TREE_ROW)!
 const current = computed(() => row.currentId.value === props.item.id)
 const selected = computed(() => isSelected(row.selection.value, props.item.id))
 const dragging = computed(() => row.dragged.value.includes(props.item.id))
+const cut = computed(() => row.cutIds.value.has(props.item.id))
 const dropZone = computed(() =>
   row.dropTarget.value?.id === props.item.id ? row.dropTarget.value.zone : null,
 )
@@ -41,6 +42,11 @@ function onPointerDown(event: PointerEvent) {
   if (!current.value) prefetchNote(props.item.id)
 }
 
+/** Renaming starts with the whole title selected: typing replaces it (as in Finder). */
+function selectAll(event: FocusEvent) {
+  ;(event.target as HTMLInputElement).select()
+}
+
 function onFocusout(event: FocusEvent) {
   const next = event.relatedTarget
   focused.value = next instanceof Node && (event.currentTarget as HTMLElement).contains(next)
@@ -57,7 +63,7 @@ function onFocusout(event: FocusEvent) {
         : current
           ? 'bg-elevated font-medium text-highlighted'
           : 'text-default hover:bg-elevated/60',
-      dragging && 'opacity-50',
+      (dragging || cut) && 'opacity-50',
       dropZone === 'inside' && 'ring-2 ring-primary ring-inset',
       dropZone === 'before' && 'shadow-[inset_0_2px_0_0_var(--ui-primary)]',
       dropZone === 'after' && 'shadow-[inset_0_-2px_0_0_var(--ui-primary)]',
@@ -67,6 +73,7 @@ function onFocusout(event: FocusEvent) {
     :data-node-id="item.id"
     :data-testid="`tree-${item.label}`"
     :data-selected="selected || undefined"
+    :data-cut="cut || undefined"
     @keydown.capture="row.keydown($event, item)"
     @click="row.click($event, item)"
     @dblclick="row.openForGood(item)"
@@ -105,6 +112,7 @@ function onFocusout(event: FocusEvent) {
       aria-label="New title"
       class="min-w-0 flex-1"
       @click.stop
+      @focus="selectAll"
       @keydown.enter.prevent="row.commitRename()"
       @keydown.esc.prevent="row.renamingId.value = null"
       @blur="row.commitRename()"

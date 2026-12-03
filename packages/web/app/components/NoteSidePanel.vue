@@ -24,6 +24,7 @@ const emit = defineEmits<{
   goToDatabase: [id: string]
   attach: [markdown: string]
   deleted: [attachment: Attachment]
+  renamed: [from: Attachment, to: Attachment]
   close: []
 }>()
 
@@ -232,6 +233,7 @@ const tabs = computed(() => [
           @go-to-database="(id) => emit('goToDatabase', id)"
           @attach="(md) => emit('attach', md)"
           @deleted="(attachment) => emit('deleted', attachment)"
+          @renamed="(from, to) => emit('renamed', from, to)"
         />
       </template>
     </template>

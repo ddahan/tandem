@@ -10,6 +10,8 @@ import {
   dayLabel,
   formatDateTime,
   isoDate,
+  removeAttachmentLinks,
+  renameAttachmentLinks,
 } from '@tandem/shared'
 import DayAgenda from '~/components/agenda/DayAgenda.vue'
 import type { Outline } from '~/components/NoteEditor.vue'
@@ -17,12 +19,7 @@ import { editorWidthPixels } from '~/composables/useSettings'
 import { DELETE_FOREVER } from '~/composables/useTree'
 import { BLOCK_WIDTHS } from '~/utils/block-widths'
 import { lostLines, markdownLosses, type Loss } from '~/utils/markdown-loss'
-import {
-  fromEditorMarkdown,
-  normalizeMarkdown,
-  removeAttachmentLinks,
-  toEditorMarkdown,
-} from '~/utils/markdown-paths'
+import { fromEditorMarkdown, normalizeMarkdown, toEditorMarkdown } from '~/utils/markdown-paths'
 
 definePageMeta({ key: (route) => String(route.params.id) })
 
@@ -87,6 +84,7 @@ const editor = useTemplateRef<{
   focus(position?: 'start' | 'end'): void
   revealTodo(index: number, text?: string): void
   fileDeleted(name: string): void
+  fileRenamed(from: string, to: Attachment): void
 }>('editor')
 
 // --- Find in the note (⌘F, ⌘⌥F with replace) ---------------------------------------------------
@@ -251,6 +249,21 @@ function fileDeleted(attachment: Attachment) {
     return
   }
   const next = removeAttachmentLinks(content.value, attachment.markdownPath)
+  if (next === content.value) return
+  resetEditor(next)
+  doc.change(next)
+}
+
+/**
+ * A file renamed from the side panel's Files: its links and images follow its new name. In the
+ * editor, by a change of its own, out of the undo history; in the other views, in the Markdown.
+ */
+function fileRenamed(from: Attachment, to: Attachment) {
+  if (mode.value === 'edit' && !lossBlocks.value && editor.value?.editor) {
+    editor.value.fileRenamed(from.name, to)
+    return
+  }
+  const next = renameAttachmentLinks(content.value, from.markdownPath, to.markdownPath)
   if (next === content.value) return
   resetEditor(next)
   doc.change(next)
@@ -954,6 +967,7 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
     @go-to-database="goToDatabase"
     @attach="appendMarkdown"
     @deleted="fileDeleted"
+    @renamed="fileRenamed"
     @close="closePanel"
   />
 

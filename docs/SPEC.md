@@ -75,9 +75,9 @@ inside OneDrive so that it is backed up and synced.
 - **Notes are plain Markdown files** (GFM), without front matter: nothing in a file that a
   human or an agent did not write. The tree in the app is the folder tree on disk.
 - **Everything is a page; a page can have child pages** (Confluence style): `Projects.md` and
-  its children in `Projects/`. There are no folders to create: a page without content but with
-  child pages shows as a folder (folder icon, unless it has its own), and is one on disk (a
-  plain `Projects/`, no `.md`). Writing in it makes it a page (its `.md` is created); erasing all
+  its children in `Projects/`. A page without content but with child pages shows as a folder
+  (folder icon, unless it has its own), and is one on disk (a plain `Projects/`, no `.md`); so
+  does a new folder (New folder, in Organization), empty until pages go in it. Writing in it makes it a page (its `.md` is created); erasing all
   of a page that has child pages makes it a folder again (its `.md` deleted, its text kept in
   history). A blank page without child pages stays a page (an empty `.md`). Opening a folder
   shows "Write here to turn this folder into a note." and the list of its pages. Any plain
@@ -225,20 +225,39 @@ inside OneDrive so that it is backed up and synced.
   reopened) appears at once as it was last seen, then updates if it changed meanwhile.
 - **Databases** (the side panel's Items): the databases the note shows, in order, with their
   row counts; a click scrolls to one.
-- **Files** (the side panel's Items): the note's attachments, with their size. No drop zone:
-  files are dropped on the note; the section's + (and "click here" in its empty line) opens the
-  file picker, and picked files are attached and added at the end of the note. Clicking a file
-  the browser can show previews it full screen (see File cards: Preview; an image as a double
-  click on one in the note, a small one at its own size), with its name and size; a click
-  around an image closes it too. Other files, and ⌘/Ctrl-clicks, open in a new tab.
+- **Files** (the side panel's Items): the note's attachments, with their size, managed as in
+  Finder. No drop zone: files are dropped on the note; the section's + (and "click here" in its
+  empty line) opens the file picker, and picked files are attached and added at the end of the
+  note. Clicking a file the browser can show previews it full screen (see File cards: Preview;
+  an image as a double click on one in the note, a small one at its own size), with its name
+  and size; a click around an image closes it too. Other files open in a new tab. Several are
+  selected as pages are in the tree (Several at once, in Interface: ⌘-click, ⇧-click, ⌘A; one
+  selected counts here); an action on a selected file acts on all of them. Each file has a
+  menu (its ⋯ on hover, in place of its size, or a right-click): Preview (Space), Open in a new
+  tab, Download, Rename (F2), Cut (⌘X), Copy (⌘C), Paste (⌘V, files on the pasteboard), Delete
+  (⌘⌫); a selection's: Download, Cut, Copy and Delete N files. ↑ ↓ go from file to file.
+  - **Rename** renames the file itself, edited in place (its name selected without its
+    extension), refused when the note has a file of that name: the note's links and images
+    follow it at once (a link whose text was the file's name takes the new one), outside the
+    undo history (as a deletion: links to the old name can't come back).
+  - **Cut, copy and paste** (see Pasteboard in Interaction patterns): files cut or copied are
+    pasted in another note's Files (⌘V on a file, its menu, or the section's paste button, there
+    while files are on the pasteboard, its tooltip saying what it does) or its text. Pasted in
+    the Files, they are linked at the end of the note, as picked files are, and selected. A copy
+    keeps the file's name (numbered, `a 2.txt`, when taken; `a copy.txt` in its own note). Cut
+    files move: they leave their note, with their links and images.
+  - **Pasted in a note's text**, a file card, chip or image of another note (copied there with
+    the text, or from that note's Files, which puts its links on the clipboard) is copied into
+    this note's `.assets/` (moved, when it was cut), and what was pasted links to the note's own
+    file: a note only links to its own files.
 - **Removing a file's last link** (its chip or image deleted from the note, by a key, an
   undo…; not a cut, pasted back elsewhere) asks whether to delete the file too: "Delete the
   file" deletes it for good (undo doesn't bring it back), "Keep it" leaves it in the Files
   panel. A file linked again meanwhile stays. Only the note's own attachments.
-- **Deleting a file from the side panel's Files**: a trash button on hover (or focus), in place of its
-  size, for any file, linked from the note or not (a file kept when its last link went), asks
-  first, then deletes it for good, and its links and images leave the note at once, leaving no
-  empty line. That isn't an undo step: ⌘Z goes on with what was typed before it.
+- **Deleting a file from the side panel's Files**: Delete in its menu (or ⌘⌫), for any file,
+  linked from the note or not (a file kept when its last link went), or for the files selected,
+  asks once, then deletes them for good, and their links and images leave the note at once,
+  leaving no empty line. That isn't an undo step: ⌘Z goes on with what was typed before it.
 - **A file deleted for good doesn't come back** while the note is open: undo (⌘Z), redo or a
   paste that would bring back one of its images or chips brings back the rest of the change,
   not them (an undo that only took the file out then changes nothing visible, and the next one
@@ -273,8 +292,9 @@ inside OneDrive so that it is backed up and synced.
 ## Organization
 
 - Sidebar tree of pages, with drag and drop to reorder and move, and the usual actions (new
-  page, new page inside, rename, delete) in each row's menu: its ⋯
-  button, or a right-click on the row. A click on a row opens its page (a folder too) in the
+  page, new page or folder inside, rename, cut, copy, paste, duplicate, delete) in each row's
+  menu: its ⋯ button, or a right-click on the row (below the rows: new page, new folder,
+  paste). A click on a row opens its page (a folder too) in the
   preview tab, a double click in a tab of its own (see Tabs); its arrow expands it. Renaming is
   F2 or the menu. The "+" above the tree makes a page. The Pages section folds (remembered); making a page unfolds it. A new page opens with its title selected, however it was
   created (button, menu, shortcut): typing replaces it.
@@ -305,6 +325,23 @@ inside OneDrive so that it is backed up and synced.
   Shown in the tree, the
   breadcrumb, the note page, search results and Home. Stored in SQLite (images in
   `<data>/.tandem/icons/`), never in the Markdown.
+- **New folder**: the folder button above the tree (in the folder focused on), "New folder
+  inside" in a row's menu, or "New folder" in the tree's own (a right-click below the rows): an
+  empty folder named "New folder", its name edited in place (selected: typing replaces it).
+  It is a folder on disk until written in (as any folder). ⌘Z takes it back (to the trash).
+- **Cut, copy, paste and duplicate** (as in Finder; see Pasteboard in Interaction patterns): ⌘X
+  or ⌘C on a row (or the selection it's in), or Cut and Copy in its menu, put the pages on the
+  pasteboard; ⌘V on a row (or Paste in its menu: "Paste page inside", "Move 2 pages here"…)
+  pastes them inside it when it holds pages (a folder), otherwise right after it; below the
+  rows (the tree's menu), at the top or in the folder focused on. A paste into itself (a page
+  into its own pages) is refused. Pages cut are dimmed until pasted, which moves them (one step
+  of the undo history, as dragging). Pages copied are pasted as copies: each with its pages,
+  attachments, tags, icon and databases (copies of its own, not the same ones), its lines
+  keeping their authors, its history starting from the copy, the links to the original still
+  leading to it. A copy in the same folder is "Title copy" ("Title copy 2" for the next one, a
+  copy of a copy too), elsewhere it keeps its title (numbered when taken). ⌘D (Duplicate) copies
+  the row (or the selection) right after itself. One copy opens (previewed); several are
+  selected. Copies are one step of the undo history: ⌘Z sends them to the trash.
 - **Favorites** (Settings › Features; off by default): a section above the pages, of shortcuts
   to pages and folders (each with its icon; no child pages under them): the pages stay where
   they are in the tree. A page or folder (or several selected) is added by dragging it onto the
@@ -642,8 +679,18 @@ changes changes for all of them (and here).
   (shown on hover, or selected); a double click opens what it shows (the website, the file's
   preview); ⌫ removes it from the note and ⌘Z brings it back. Changing what it shows is an
   action of its menu (Edit bookmark, Rename), done in the card.
-- **Renaming**: F2 on what is selected (a page in the tree, a file card), or Rename in its
-  menu; the name edited in place, Enter ends it.
+- **Renaming**: F2 on what is selected (a page in the tree, a file in the Files, a file card),
+  or Rename in its menu; the name edited in place (selected, so that typing replaces it; a
+  file's without its extension), Enter ends it, Esc leaves it as it was.
+- **Lists of things** (the pages' tree, a note's Files): rows selected as in Finder (⌘-click,
+  ⇧-click; Esc lets go), the selected ones tinted; an action on a selected row acts on all of
+  them, on another row on that row alone. Each row has a menu (⋯ on hover, or a right-click)
+  listing its actions with their keys, which work on a focused row.
+- **Pasteboard** (as Finder's): one thing at a time, pages or a note's files, copied (⌘C) or
+  cut (⌘X) from a list (or files with a note's text); copying replaces what was there. ⌘V
+  pastes it where it fits; a copy can be pasted again, a cut is done by its paste (it moves,
+  and the pasteboard empties). What is cut shows dimmed until then; nothing moves before. A
+  message says what was cut or copied. Shared by the app's windows.
 - **Previews**: full screen (FileViewer), with the name and details in the header and buttons
   to open in a new tab or download; Esc or the close button closes it (Space too, for a
   file previewed with Space).
@@ -743,16 +790,17 @@ changes changes for all of them (and here).
   too long); its buttons (menu, new page inside) show on hover or focus, over the title's end,
   which fades out under them, as a tab's ×.
 - Pages tree from the keyboard: arrows to move and expand (↑ ↓ preview the page reached, as a
-  click does, once they pause), ↵ to open it in a tab of its own (as a double click), F2 to rename, ⌥↑/⌥↓ to
-  reorder, ⌘⌫ to move to the trash. Moving to the trash from the tree has no confirmation: the
+  click does, once they pause), ↵ to open it in a tab of its own (as a double click), F2 to rename, ⌘X ⌘C ⌘V
+  to cut, copy and paste, ⌘D to duplicate, ⌥↑/⌥↓ to reorder, ⌘⌫ to move to the trash. Moving to the trash from the tree has no confirmation: the
   message that follows offers Undo (as ⌘Z does). With the trash off, it asks, then deletes forever (unless there's nothing to lose).
-- **Several at once**, in the pages' tree (as in Finder): ⌘-click adds a row
+- **Several at once**, in the pages' tree (as in Finder; a note's Files alike): ⌘-click adds a row
   or takes it out (starting from the open one), ⇧-click selects the rows shown from the last one
   clicked; the rows selected are highlighted, and a plain click or Esc lets go. An action on a
   selected row acts on all of them (on another row, on that row alone; what a selected folder
   holds goes with it): ⌘⌫ deletes them (pages to the trash in one step, one message and one
   Undo; asked once with the trash off, saying how many), dragging moves them together, and
-  their menu offers Open N in tabs, Move to (the top, or any page holding pages), and Delete.
+  their menu offers Open N in tabs, Move to (the top, or any page holding pages), Cut, Copy,
+  Paste, Duplicate, and Delete.
 - **The website**, <https://tandem.w3lt.org>, is the landing page, not part of the app (which
   has none). It also holds, at `/one-tree`, a preview of a possible future Tandem: one tree
   holding notes, events, tasks, files and bookmarks, with lenses to see one kind; linked from

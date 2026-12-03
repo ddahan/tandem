@@ -82,6 +82,39 @@ describe('API', () => {
     expect((await remove('.hidden')).status).toBe(400)
   })
 
+  it('makes folders, copies pages, renames and transfers attachments', async () => {
+    const { client } = await setup()
+    const folder = await (await client.notes.$post({ json: { title: 'Box', folder: true } })).json()
+    expect(folder).toMatchObject({ kind: 'folder', path: 'Box' })
+    const page = await (await client.notes.$post({ json: { title: 'P' } })).json()
+    const copy = await client.nodes[':id'].copy.$post({
+      param: { id: page.id },
+      json: { parentId: folder.id },
+    })
+    expect(copy.status).toBe(201)
+    expect(await copy.json()).toMatchObject({ path: 'Box/P.md' })
+
+    await client.notes[':id'].attachments.$post({
+      param: { id: page.id },
+      form: { file: new File(['hi'], 'a.txt', { type: 'text/plain' }) },
+    })
+    const renamed = await client.notes[':id'].attachments[':name'].$patch({
+      param: { id: page.id, name: 'a.txt' },
+      json: { name: 'b.txt' },
+    })
+    expect(await renamed.json()).toMatchObject({ name: 'b.txt' })
+    const moved = await client.notes[':id'].attachments.transfer.$post({
+      param: { id: folder.id },
+      json: { fromId: page.id, names: ['b.txt'], move: true },
+    })
+    expect(await moved.json()).toMatchObject([{ path: 'Box.assets/b.txt' }])
+    const missing = await client.notes[':id'].attachments.transfer.$post({
+      param: { id: folder.id },
+      json: { fromId: page.id, names: ['b.txt'] },
+    })
+    expect(missing.status).toBe(404)
+  })
+
   it('covers tree, move, tags, search, history, blame, trash and settings', async () => {
     const { client, clock, vault } = await setup()
     const a = await (

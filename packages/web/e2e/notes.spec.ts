@@ -673,7 +673,8 @@ test('removing a file’s last link asks whether to delete the file too', async 
   for (const name of ['keep.txt', 'linked.txt']) {
     const row = page.getByRole('listitem').filter({ hasText: name })
     await row.hover()
-    await row.getByRole('button', { name: `Delete ${name}` }).click()
+    await row.getByRole('button', { name: `Actions on ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
     await expect(dialog).toContainText(`Delete ${name}?`)
     await dialog.getByRole('button', { name: 'Delete the file' }).click()
     await expect(dialog).toBeHidden()
@@ -757,7 +758,8 @@ test('a file deleted for good never comes back: undo, redo, the Files panel, a r
   const deleteFromPanel = async (name: string) => {
     const row = page.getByRole('listitem').filter({ hasText: name })
     await row.hover()
-    await row.getByRole('button', { name: `Delete ${name}` }).click()
+    await row.getByRole('button', { name: `Actions on ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
     await dialog.getByRole('button', { name: 'Delete the file' }).click()
     await expect(dialog).toBeHidden()
   }
@@ -1441,12 +1443,12 @@ test('manages pages from the tree with the keyboard and the menu', async ({ page
   await expect(page.getByLabel('New title')).toHaveValue('Key first')
   await page.keyboard.press('Escape')
 
-  // Below the pages, the menu creates one (only pages: no folders to create).
+  // Below the pages, the menu creates a page or an empty folder.
   const area = page.getByTestId('tree-menu-area')
   const box = await area.boundingBox()
   await area.click({ button: 'right', position: { x: 20, y: (box?.height ?? 0) - 5 } })
   await expect(page.getByRole('menuitem', { name: /^New page/ })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /folder/i })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'New folder' })).toBeVisible()
 })
 
 test('shows a pointer on everything clickable', async ({ page, request }) => {

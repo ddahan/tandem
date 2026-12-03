@@ -5,7 +5,7 @@
 // change runs inside one lock, so the web app, agents and the watcher never interleave.
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
@@ -31,6 +31,7 @@ import {
   bookmarkIdsIn,
   databaseIdsIn,
   externalLinksIn,
+  removeAttachmentLinks,
   SUBTREE_MAX_PAGES,
   removeBookmarkBlocks,
   urlKey,
@@ -763,19 +764,50 @@ export class Vault {
       if (newDir !== dirnameOf(row.path)) {
         await this.relocate(row, newDir, titleFromPath(row.path), author)
       }
-      const moved = await this.requireRow(id)
-      const siblings = (await this.allRows())
-        .filter((r) => dirnameOf(r.path) === newDir && r.id !== id)
-        .toSorted(byPosition)
-      const index = Math.max(0, Math.min(target.index ?? siblings.length, siblings.length))
-      siblings.splice(index, 0, moved)
-      for (const [position, sibling] of siblings.entries()) {
-        if (sibling.position !== position) {
-          await this.db.update(nodes).set({ position }).where(eq(nodes.id, sibling.id))
-        }
-      }
+      await this.placeAt(await this.requireRow(id), newDir, target.index)
       this.changed({ type: 'tree' })
       return this.nodeOf(await this.requireRow(id))
+    })
+  }
+
+  /**
+   * Copies a node under `parentId` (null: the root) at `index` (default: last), with its child
+   * pages, attachments, tags, icon and databases (copied too: the copy's blocks show its own).
+   * In its own folder the copy is "<title> copy" (as Finder names one); elsewhere it keeps its
+   * title, numbered when taken. The copies are new pages: their lines keep their authors, their
+   * history starts with them, and links to the original still lead to it.
+   */
+  async copy(
+    id: string,
+    target: { parentId: string | null; index?: number },
+    author: string,
+  ): Promise<TreeNode> {
+    return this.lock.run(async () => {
+      const row = await this.requireRow(id)
+      const newDir = await this.dirOfParent(target.parentId)
+      const base = row.kind === 'page' ? childrenDirOf(row.path) : row.path
+      if (newDir === base || newDir.startsWith(`${base}/`)) {
+        throw new ValidationError('A page cannot be copied inside itself')
+      }
+      const title = titleFromPath(row.path)
+      const wanted = newDir === dirnameOf(row.path) ? copyName(title) : title
+      const name = uniqueName(wanted, '', await this.takenNames(newDir))
+      const newBase = joinPath(newDir, name)
+      // Parents first: a page's folder exists before its child pages are written in it.
+      const subtree = (await this.subtreeOf(row)).toSorted(
+        (a, b) => a.path.split('/').length - b.path.split('/').length,
+      )
+      let copied: NodeRow | null = null
+      for (const source of subtree) {
+        const top = source.id === row.id
+        const suffix = top ? '' : source.path.slice(base.length)
+        const path = top ? `${newBase}${row.kind === 'page' ? '.md' : ''}` : `${newBase}${suffix}`
+        const next = await this.copyRow(source.id, path, author, top ? { title, name } : null)
+        if (top) copied = next
+      }
+      await this.placeAt(copied!, newDir, target.index)
+      this.changed({ type: 'tree' })
+      return this.nodeOf(await this.requireRow(copied!.id))
     })
   }
 
@@ -1549,9 +1581,7 @@ export class Vault {
   async deleteAttachment(id: string, name: string, author: string): Promise<{ deleted: string }> {
     return this.lock.run(async () => {
       const row = await this.requireRow(id)
-      if (name.includes('/') || name.includes('\\') || name === '..' || isIgnoredName(name)) {
-        throw new ValidationError(`Not an attachment name: ${name}`)
-      }
+      checkAttachmentName(name)
       const dir = assetsDirOf(row.path)
       const path = joinPath(dir, name)
       const info = row.kind === 'page' ? await stat(this.abs(path)).catch(() => null) : null
@@ -1560,16 +1590,118 @@ export class Vault {
       // An emptied folder goes too: a note without attachments has none.
       if (!(await readdir(this.abs(dir))).length) await rm(this.abs(dir), { recursive: true })
       await this.indexPage(row)
-      this.dirty = true
-      // The note is unchanged (its hash too: an editor reads nothing again); its side panel's Files
-      // follows.
-      this.changed({
-        type: 'note',
-        id: row.id,
-        hash: row.hash ?? hashContent(row.content ?? ''),
-        author,
-      })
+      this.attachmentsChanged(row, author)
       return { deleted: path }
+    })
+  }
+
+  /**
+   * Renames one of a note's attachments (in its `.assets/` folder). Only the file: the note's
+   * links follow in the app, which writes the note (an open editor would otherwise save over
+   * them). Refused when the name is taken.
+   */
+  async renameAttachment(
+    id: string,
+    name: string,
+    newName: string,
+    author: string,
+  ): Promise<Attachment> {
+    return this.lock.run(async () => {
+      const row = await this.requireRow(id)
+      checkAttachmentName(name)
+      const next = sanitizeFileName(newName)
+      const dir = assetsDirOf(row.path)
+      const info =
+        row.kind === 'page' ? await stat(this.abs(joinPath(dir, name))).catch(() => null) : null
+      if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`)
+      if (next !== name) {
+        const caseOnly = next.toLowerCase() === name.toLowerCase()
+        const taken = new Set((await readdir(this.abs(dir))).map((n) => n.toLowerCase()))
+        if (!caseOnly && taken.has(next.toLowerCase()))
+          throw new ConflictError(`"${next}" already exists in this note`)
+        const temporary = `.${nanoid(6)}.tandem-tmp`
+        // Case-insensitive file systems (macOS) need two steps for a case-only rename.
+        await rename(this.abs(joinPath(dir, name)), this.abs(joinPath(dir, temporary)))
+        await rename(this.abs(joinPath(dir, temporary)), this.abs(joinPath(dir, next)))
+      }
+      await this.indexPage(row)
+      this.attachmentsChanged(row, author)
+      const after = await stat(this.abs(joinPath(dir, next)))
+      return toAttachment(row.path, next, after.size, after.mtimeMs)
+    })
+  }
+
+  /**
+   * Copies (or moves, `move`) attachments of note `fromId` to note `toId`'s, under names free
+   * there (a copy in its own note is "<name> copy"). A moved file leaves its note, with its links
+   * and images (as `author`). Linking the new ones is the caller's (the app adds them where it
+   * pastes them). Returns them, in the order given.
+   */
+  async transferAttachments(
+    toId: string,
+    input: { fromId: string; names: string[]; move?: boolean },
+    author: string,
+  ): Promise<Attachment[]> {
+    return this.lock.run(async () => {
+      const from = await this.requireRow(input.fromId)
+      for (const name of input.names) checkAttachmentName(name)
+      if (input.move && toId === input.fromId) {
+        const all = await this.listAttachments(from)
+        return input.names.flatMap((name) => all.filter((a) => a.name === name))
+      }
+      const fromDir = assetsDirOf(from.path)
+      // A folder becomes a page: its attachments live next to its file.
+      const to = await this.writablePage(toId, EXTERNAL)
+      const toDir = assetsDirOf(to.path)
+      await mkdir(this.abs(toDir), { recursive: true })
+      const result: Attachment[] = []
+      const moved: Attachment[] = []
+      for (const name of input.names) {
+        const source = joinPath(fromDir, name)
+        const info = from.kind === 'page' ? await stat(this.abs(source)).catch(() => null) : null
+        if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${from.path}`)
+        const dot = name.lastIndexOf('.')
+        const base = dot > 0 ? name.slice(0, dot) : name
+        const extension = dot > 0 ? name.slice(dot) : ''
+        const taken = new Set((await readdir(this.abs(toDir))).map((n) => n.toLowerCase()))
+        const next = uniqueName(to.id === from.id ? copyName(base) : base, extension, taken)
+        const target = this.abs(joinPath(toDir, next))
+        if (input.move) {
+          await rename(this.abs(source), target)
+          moved.push(toAttachment(from.path, name, info.size, info.mtimeMs))
+        } else await copyFile(this.abs(source), target)
+        const after = await stat(target)
+        result.push(toAttachment(to.path, next, after.size, after.mtimeMs))
+      }
+      await this.indexPage(await this.requireRow(to.id))
+      this.attachmentsChanged(await this.requireRow(to.id), author)
+      if (moved.length) {
+        if (!(await readdir(this.abs(fromDir))).length)
+          await rm(this.abs(fromDir), { recursive: true })
+        const page = await this.freshPage(from.id)
+        let content = page.content ?? ''
+        for (const file of moved) content = removeAttachmentLinks(content, file.markdownPath)
+        content = content.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, content.trim() ? '\n' : '')
+        if (content !== page.content) await this.saveOrFold(page, content, author)
+        else {
+          await this.indexPage(page)
+          this.attachmentsChanged(page, author)
+        }
+      }
+      return result
+    })
+  }
+
+  /**
+   * A note's attachments changed, not its text: its hash is the same (an editor reads nothing
+   * again), and its side panel's Files follows.
+   */
+  private attachmentsChanged(row: NodeRow, author: string): void {
+    this.changed({
+      type: 'note',
+      id: row.id,
+      hash: row.hash ?? hashContent(row.content ?? ''),
+      author,
     })
   }
 
@@ -1944,9 +2076,9 @@ export class Vault {
       .get()) as NodeRow | undefined
   }
 
-  private async insertFolder(path: string, now: number): Promise<NodeRow> {
+  private async insertFolder(path: string, now: number, id = nanoid(12)): Promise<NodeRow> {
     const row: NodeRow = {
-      id: nanoid(12),
+      id,
       kind: 'folder',
       path,
       position: await this.nextPosition(dirnameOf(path)),
@@ -2190,6 +2322,92 @@ export class Vault {
     for (const page of movedPages) await this.indexPage(await this.requirePage(page.id))
   }
 
+  /** Puts a node at `index` (default: last) among the nodes of `dir`, renumbering them. */
+  private async placeAt(row: NodeMeta, dir: string, index?: number): Promise<void> {
+    const siblings = (await this.allRows())
+      .filter((r) => dirnameOf(r.path) === dir && r.id !== row.id)
+      .toSorted(byPosition)
+    const at = Math.max(0, Math.min(index ?? siblings.length, siblings.length))
+    siblings.splice(at, 0, row)
+    for (const [position, sibling] of siblings.entries()) {
+      if (sibling.position !== position) {
+        await this.db.update(nodes).set({ position }).where(eq(nodes.id, sibling.id))
+      }
+    }
+  }
+
+  /**
+   * Copies one node of a subtree to `path` (its parent folder made when needed): a page's file
+   * (read again from the disk), attachments, tags, icon and databases, in a new row at the same
+   * position among its siblings. `renamed`: the top of the copy, under a new title, whose own
+   * attachment links follow its new attachments folder.
+   */
+  private async copyRow(
+    id: string,
+    path: string,
+    author: string,
+    renamed: { title: string; name: string } | null,
+  ): Promise<NodeRow> {
+    const source = await this.requireRow(id)
+    const now = this.now()
+    const newId = nanoid(12)
+    let row: NodeRow
+    if (source.kind === 'folder') {
+      await mkdir(this.abs(path), { recursive: true })
+      row = await this.insertFolder(path, now, newId)
+    } else {
+      const fresh = await this.freshPage(id)
+      const original = fresh.content ?? ''
+      let content = original
+      if (renamed && renamed.title !== renamed.name)
+        content = rewriteAssetLinks(content, renamed.title, renamed.name)
+      for (const databaseId of databaseIdsIn(original)) {
+        const copy = await this.databases.duplicate(databaseId, id, newId)
+        if (copy) content = replaceDatabaseBlock(content, databaseId, copy)
+      }
+      await atomicWrite(this.abs(path), content)
+      const assets = this.abs(assetsDirOf(fresh.path))
+      if (existsSync(assets)) await cp(assets, this.abs(assetsDirOf(path)), { recursive: true })
+      const info = await statFile(this.abs(path))
+      row = {
+        ...fresh,
+        id: newId,
+        path,
+        createdAt: now,
+        updatedAt: now,
+        content,
+        hash: hashContent(content),
+        mtime: info?.mtime ?? null,
+        size: info?.size ?? null,
+        lastAuthor: author,
+        lastSaveAt: now,
+        pendingSnapshot: content !== '',
+        // The same lines, by the same authors; changed ones (links rewritten) by `author`.
+        blame:
+          content === original
+            ? fresh.blame
+            : JSON.stringify(updateBlame(original, parseBlame(fresh.blame), content, author, now)),
+        icon: null,
+      }
+      await this.db.insert(nodes).values(row)
+    }
+    await this.db.update(nodes).set({ position: source.position }).where(eq(nodes.id, newId))
+    const sourceTags = await this.tagsOf(id)
+    if (sourceTags.length) await this.writeTags(newId, sourceTags)
+    let icon = source.icon
+    if (icon?.startsWith('image:')) {
+      const file = icon.slice(6)
+      const copy = `${newId}-${now}.${file.split('.').pop()}`
+      const from = join(this.metaDir, 'icons', file)
+      icon = existsSync(from) ? `image:${copy}` : null
+      if (icon) await cp(from, join(this.metaDir, 'icons', copy))
+    }
+    if (icon) await this.db.update(nodes).set({ icon }).where(eq(nodes.id, newId))
+    row = { ...row, icon, position: source.position }
+    if (row.kind === 'page') await this.indexPage(row)
+    return row
+  }
+
   /** Removes a page's children folder when its last child left it. */
   private async cleanChildrenDir(dir: string): Promise<void> {
     if (!dir) return
@@ -2403,6 +2621,40 @@ function toAttachment(pagePath: string, name: string, size: number, modified: nu
     modified: Math.floor(modified),
     isImage: isImageFile(name),
   }
+}
+
+/** The Markdown with one database's blocks showing another one (a copied page's own). */
+function replaceDatabaseBlock(content: string, from: string, to: string): string {
+  return content.replace(
+    new RegExp(
+      `^(\`\`\`database[ \t]*\n(?:[^\n]*\n)*?id:[ \t]*)${escapeRegExp(from)}(?=[ \t]*$)`,
+      'gm',
+    ),
+    `$1${to}`,
+  )
+}
+
+/**
+ * The name of a copy made next to its original, as Finder names one: `Plan copy`, and a copy of a
+ * copy is numbered (`Plan copy 2`, made free by `uniqueName`) rather than `Plan copy copy`.
+ */
+export function copyName(name: string): string {
+  return / copy(?: \d+)?$/.test(name) ? name.replace(/ \d+$/, '') : sanitizeTitle(`${name} copy`)
+}
+
+/** A name for a file of a note's `.assets/` folder: no path, nothing hidden. */
+function checkAttachmentName(name: string): void {
+  if (name.includes('/') || name.includes('\\') || name === '..' || isIgnoredName(name)) {
+    throw new ValidationError(`Not an attachment name: ${name}`)
+  }
+}
+
+/** A file name typed by someone: as a title (no `/`, `:`…), its extension kept. */
+function sanitizeFileName(input: string): string {
+  const dot = input.lastIndexOf('.')
+  const extension = dot > 0 ? input.slice(dot + 1).replace(/[^a-zA-Z0-9]/g, '') : ''
+  const base = sanitizeTitle(dot > 0 ? input.slice(0, dot) : input)
+  return extension ? `${base}.${extension}` : base
 }
 
 function escapeRegExp(text: string): string {

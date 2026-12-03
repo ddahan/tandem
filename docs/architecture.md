@@ -121,6 +121,28 @@ below, rewrites the page's own attachment links when its title changes, then rew
 links (`[[Old]]`, `[[Folder/Old]]`) in the pages that pointed to any moved page. Those rewrites
 are saves by the author of the move.
 
+### Copying (`copy`) and files between notes (`transferAttachments`)
+
+`copy` writes a new node for each one of the subtree, parents first (`copyRow`): a page's file
+(read again from the disk), its `.assets/` (`fs.cp`), its tags, icon (an image icon's file
+copied under the new id) and databases (`DatabaseStore.duplicate`: a page's own databases,
+columns, view and rows, under new ids, the copied blocks pointing to them; a block showing
+another page's database still shows it), in a new row at the same position; the top one is
+placed like a move (`placeAt`). The blame is copied (same lines, same authors); history starts
+with the copy's first snapshot. A copy in its own folder is named by `copyName` (Finder's
+`… copy`, `… copy 2`). `POST /nodes/:id/copy`; an empty folder is `POST /notes` with
+`folder: true` (`createFolder`).
+
+`transferAttachments` copies (or renames, `move`) files of one note's `.assets/` into another's,
+under free names (`… copy` in the same note), and returns them; links are the caller's to add
+(the Files panel appends them, a paste in the editor retargets its own). A move takes the
+files' links out of their note on the server (`removeAttachmentLinks`, in shared), saved as the
+mover. `renameAttachment` renames the file only: the open note's links follow in the app
+(`retargetFiles` in the editor, `renameAttachmentLinks` in the Markdown), which saves them; the
+server rewriting them would conflict with the editor's next save. `POST
+/notes/:id/attachments/transfer`, `PATCH /notes/:id/attachments/:name`. Each announces a `note`
+event with the target's unchanged hash (its Files refresh, its editor reads nothing again).
+
 ### Reconciling with the files (`reconcileInternal`)
 
 Runs at startup and after file system events (debounced by `watcher.ts`): new files become
@@ -415,7 +437,21 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   scroll, from heading positions, not anchors); Nuxt UI's `ContentToc` needs Nuxt Content.
 - Several rows selected in the pages' tree: `utils/tree-selection.ts` (pure: ⌘/⇧-clicks, what
   an action acts on, the rows shown); the tree acts on them with `useTree.moveMany` /
-  `moveManyToTrash`, each one undo step.
+  `moveManyToTrash` / `copyMany`, each one undo step. The side panel's Files
+  (`SideAttachments`) selects its files with the same functions, by name.
+- Cut, copy and paste: `usePasteboard` (one shared instance, kept in `localStorage` so other
+  windows see it): pages (`{ ids, cut }`) or a note's files (`{ noteId, names, cut }`). The tree
+  pastes pages with `copyMany` or `moveMany` (where: `pasteTarget`); the Files panel pastes
+  files through `transferAttachments` and emits their Markdown for the note page to append (as
+  picked files), announcing `cards-changed` for a note files were moved out of (its open page
+  reads it again). Files copied from the panel also go on the clipboard as HTML links to their
+  `/files/…` addresses, so that a note's text can paste them. The rows cut show dimmed.
+- Files pasted in a note's text (`NoteEditor`'s `followPastedFiles`): the editor's own copy and
+  cut put the note's files of the selection on the pasteboard; after a paste or drop, links and
+  images to another note's `.assets/` that weren't there before (`foreignFiles`) are copied
+  (moved when the pasteboard holds them cut) into this note's with `transferAttachments`, then
+  `retargetFiles` points them to the copies, out of the undo history (undoing the paste takes
+  them away). The source note is found by its path in the tree.
 - What the pages' tree shows: `utils/tree-view.ts` (pure). The folders open
   (`tandem-tree-expanded`) and those of them the tree opened itself to show the page open
   (`tandem-tree-revealed`: `reveal` closes them for the next page unless the tree has the focus;

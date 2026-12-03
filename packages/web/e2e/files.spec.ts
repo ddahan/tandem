@@ -1,0 +1,191 @@
+// Managing pages and files as in Finder: cut, copy and paste pages in the tree (⌘X ⌘C ⌘V),
+// duplicate (⌘D), new folders; a note's files selected, renamed, cut, copied and pasted between
+// notes from the side panel's Files, and file cards pasted from another note's text.
+import { expect, test, type Page } from '@playwright/test'
+import { api, createNote, noteContent, openNote, waitSaved } from './helpers'
+
+interface Node {
+  id: string
+  parentId: string | null
+  title: string
+  kind: string
+}
+
+const meta = { modifiers: ['ControlOrMeta' as const] }
+const tree = (page: Page) => page.request.get('/api/tree').then((r) => r.json() as Promise<Node[]>)
+
+async function attach(page: Page, noteId: string, name: string, text: string) {
+  const response = await page.request.post(`/api/notes/${noteId}/attachments`, {
+    multipart: { file: { name, mimeType: 'text/plain', buffer: Buffer.from(text) } },
+  })
+  expect(response.ok()).toBe(true)
+}
+
+const files = (page: Page, noteId: string) =>
+  api<{ name: string }[]>(page.request, 'GET', `/notes/${noteId}/attachments`).then((list) =>
+    list.map((file) => file.name),
+  )
+
+test('pages: cut, copied, pasted and duplicated in the tree; new folders', async ({ page }) => {
+  const box = await createNote(page.request, 'Fm box')
+  await createNote(page.request, 'Fm in box', 'Inside.', 'owner', box.id)
+  const one = await createNote(page.request, 'Fm one', 'One.')
+  await createNote(page.request, 'Fm two', 'Two.')
+  await page.goto('/')
+  const row = (title: string) => page.getByTestId(`tree-${title}`)
+
+  // ⌘D: a copy right after it, named as Finder names one.
+  await row('Fm one').click()
+  await row('Fm one').focus()
+  await page.keyboard.press('ControlOrMeta+d')
+  await expect(row('Fm one copy')).toBeVisible()
+  await expect(page).toHaveURL(/\/notes\//)
+  expect(await noteContent(page.request, 'Fm one copy')).toBe('One.')
+
+  // ⌘C then ⌘V on a folder: a copy inside it, keeping its title; the original stays.
+  await row('Fm two').focus()
+  await page.keyboard.press('ControlOrMeta+c')
+  await row('Fm box').focus()
+  await page.keyboard.press('ControlOrMeta+v')
+  await expect
+    .poll(async () => (await tree(page)).filter((n) => n.parentId === box.id).map((n) => n.title))
+    .toEqual(expect.arrayContaining(['Fm in box', 'Fm two']))
+  await expect(row('Fm two')).toHaveCount(2)
+
+  // ⌘X dims the page until it's pasted; ⌘V moves it, and the pasteboard empties.
+  await row('Fm one').first().focus()
+  await page.keyboard.press('ControlOrMeta+x')
+  await expect(row('Fm one')).toHaveAttribute('data-cut', 'true')
+  await row('Fm box').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Move page here inside' }).click()
+  await expect
+    .poll(async () => (await tree(page)).find((n) => n.id === one.id)?.parentId)
+    .toBe(box.id)
+  await row('Fm box').click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: /Paste|Move page/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // ⌘Z takes a copy back (to the trash).
+  await row('Fm one copy').focus()
+  await page.keyboard.press('ControlOrMeta+d')
+  await expect(row('Fm one copy 2')).toBeVisible()
+  await row('Fm one copy').focus()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(row('Fm one copy 2')).toHaveCount(0)
+
+  // New folder: made empty (a folder's icon), its name edited in place.
+  await page.getByRole('button', { name: 'New folder' }).click()
+  const name = page.getByRole('textbox', { name: 'New title' })
+  await expect(name).toBeFocused()
+  await page.keyboard.type('Fm new folder')
+  await page.keyboard.press('Enter')
+  await expect(row('Fm new folder')).toBeVisible()
+  const made = (await tree(page)).find((n) => n.title === 'Fm new folder')
+  expect(made?.kind).toBe('folder')
+})
+
+test('files: selected, renamed, cut, copied and pasted between notes from the Files panel', async ({
+  page,
+}) => {
+  const from = await createNote(
+    page.request,
+    'Fm files from',
+    'See [a.txt](Fm%20files%20from.assets/a.txt) and [b.txt](Fm%20files%20from.assets/b.txt).',
+  )
+  const to = await createNote(page.request, 'Fm files to', 'Here.')
+  await attach(page, from.id, 'a.txt', 'A')
+  await attach(page, from.id, 'b.txt', 'B')
+  await attach(page, from.id, 'c.txt', 'C')
+  await openNote(page, from.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  const panel = page.getByTestId('side-files')
+  const file = (name: string) => panel.locator(`[data-name="${name}"]`)
+
+  // F2 renames: the file, and the note's links to it.
+  await file('a.txt').getByRole('link').focus()
+  await page.keyboard.press('F2')
+  const input = panel.getByRole('textbox', { name: 'New name' })
+  await expect(input).toBeFocused()
+  await page.keyboard.type('alpha')
+  await page.keyboard.press('Enter')
+  await expect(file('alpha.txt')).toBeVisible()
+  await expect
+    .poll(() => noteContent(page.request, from.id))
+    .toContain('[alpha.txt](Fm%20files%20from.assets/alpha.txt)')
+
+  // ⌘-click selects without opening; the menu acts on all of them.
+  await file('alpha.txt').getByRole('link').click(meta)
+  await file('b.txt').getByRole('link').click(meta)
+  await expect(file('alpha.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(file('b.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await file('b.txt').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Cut 2 files' }).click()
+  await expect(file('alpha.txt')).toHaveAttribute('data-cut', 'true')
+
+  // Pasted in another note: moved, linked at its end, their links gone from the first one.
+  await openNote(page, to.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  await page.getByRole('button', { name: 'Move 2 files here' }).click()
+  await expect.poll(() => files(page, to.id)).toEqual(['alpha.txt', 'b.txt'])
+  await expect.poll(() => files(page, from.id)).toEqual(['c.txt'])
+  await waitSaved(page)
+  await expect
+    .poll(() => noteContent(page.request, to.id))
+    .toContain('[b.txt](Fm%20files%20to.assets/b.txt)')
+  expect(await noteContent(page.request, from.id)).not.toContain('.txt')
+
+  // ⌘C and ⌘V: a copy, the original staying.
+  await openNote(page, from.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  await file('c.txt').getByRole('link').focus()
+  await page.keyboard.press('ControlOrMeta+c')
+  await openNote(page, to.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  await file('b.txt').getByRole('link').focus()
+  await page.keyboard.press('ControlOrMeta+v')
+  await expect.poll(() => files(page, to.id)).toEqual(['alpha.txt', 'b.txt', 'c.txt'])
+  expect(await files(page, from.id)).toEqual(['c.txt'])
+
+  // The files pasted are selected (as in Finder); Esc lets go.
+  await expect(file('c.txt')).toHaveAttribute('data-selected', 'true')
+  await page.keyboard.press('Escape')
+  await expect(file('c.txt')).not.toHaveAttribute('data-selected')
+
+  // Several deleted at once, asked once.
+  await file('alpha.txt').getByRole('link').click(meta)
+  await file('b.txt').getByRole('link').click(meta)
+  await file('b.txt').getByRole('link').focus()
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Delete 2 files?')
+  await dialog.getByRole('button', { name: 'Delete 2 files' }).click()
+  await expect.poll(() => files(page, to.id)).toEqual(['c.txt'])
+})
+
+test('a file card pasted from another note is copied into this one', async ({ page }) => {
+  const from = await createNote(
+    page.request,
+    'Fm card from',
+    '[d.txt](Fm%20card%20from.assets/d.txt)',
+  )
+  const to = await createNote(page.request, 'Fm card to', 'Here.')
+  await attach(page, from.id, 'd.txt', 'D')
+  await openNote(page, to.id)
+  // What copying the card in the other note puts on the clipboard: its link, at that note's files.
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.press('End')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/html', '<p><a href="/files/Fm%20card%20from.assets/d.txt">d.txt</a></p>')
+    const editor = document.querySelector('.ProseMirror')!
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }))
+  })
+  await expect.poll(() => files(page, to.id)).toEqual(['d.txt'])
+  await waitSaved(page)
+  await expect
+    .poll(() => noteContent(page.request, to.id))
+    .toContain('[d.txt](Fm%20card%20to.assets/d.txt)')
+  // A copy: the other note keeps its file.
+  expect(await files(page, from.id)).toEqual(['d.txt'])
+})

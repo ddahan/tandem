@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { EXTERNAL, OWNER } from '@tandem/shared'
 import { ConflictError, NotFoundError, ValidationError } from '../src/vault/errors.ts'
-import { rewriteAssetLinks } from '../src/vault/vault.ts'
+import { copyName, rewriteAssetLinks } from '../src/vault/vault.ts'
 import { createTestVault } from './helpers.ts'
 
 describe('pages and folders', () => {
@@ -601,5 +601,144 @@ describe('settings', () => {
     const { vault } = await createTestVault()
     await vault.updateSettings({ codeTheme: 'tomorrow-night-eighties' as 'tomorrow' })
     expect((await vault.getSettings()).codeTheme).toBe('tomorrow')
+  })
+})
+
+describe('copying pages', () => {
+  it('copies a page with its pages, attachments, tags, icon and databases', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const page = await vault.createPage({
+      title: 'Plan',
+      content: 'Intro\n\n![x](Plan.assets/a.png)\n',
+      author: EXTERNAL,
+      tags: ['work'],
+    })
+    await vault.addAttachment(page.id, 'a.png', new Uint8Array([1, 2]))
+    await vault.createPage({ parentId: page.id, title: 'Step', content: 'One\n', author: OWNER })
+    await vault.setIconEmoji(page.id, '🚀')
+    const database = await vault.createDatabase(page.id, {})
+    await vault.saveContent(
+      page.id,
+      `Intro\n\n![x](Plan.assets/a.png)\n\n\`\`\`database\nid: ${database.id}\n\`\`\`\n`,
+      { author: EXTERNAL },
+    )
+
+    const copy = await vault.copy(page.id, { parentId: null }, OWNER)
+    expect(copy).toMatchObject({ title: 'Plan copy', path: 'Plan copy.md' })
+    expect(copy.id).not.toBe(page.id)
+    expect(existsSync(join(dataDir, 'Plan copy.assets/a.png'))).toBe(true)
+    expect(existsSync(join(dataDir, 'Plan copy/Step.md'))).toBe(true)
+    const note = await vault.getNote(copy.id)
+    expect(note.content).toContain('![x](Plan%20copy.assets/a.png)')
+    expect(note.tags).toEqual(['work'])
+    expect(note.node.icon).toEqual({ type: 'emoji', emoji: '🚀' })
+    // Its own database, a copy of the original's.
+    const [copied] = await vault.listDatabases(copy.id)
+    expect(copied?.id).toBeTruthy()
+    expect(copied?.id).not.toBe(database.id)
+    expect(note.content).toContain(`id: ${copied!.id}`)
+    expect((await vault.getDatabase(copied!.id)).rows.length).toBe(
+      (await vault.getDatabase(database.id)).rows.length,
+    )
+    // The lines keep their authors.
+    const blame = await vault.blame(copy.id)
+    expect(blame[0]?.author).toBe(EXTERNAL)
+    // The original is untouched, right after it in the tree.
+    expect((await vault.getNote(page.id)).content).toContain('![x](Plan.assets/a.png)')
+    const top = (await vault.tree())
+      .filter((n) => n.parentId === null)
+      .toSorted((a, b) => a.position - b.position)
+    expect(top.map((n) => n.title)).toEqual(['Plan', 'Plan copy'])
+  })
+
+  it('keeps the title elsewhere, numbers it when taken, and refuses a copy into itself', async () => {
+    const { vault } = await createTestVault()
+    const a = await vault.createPage({ title: 'A', author: OWNER })
+    const folder = await vault.createFolder({ title: 'Box' })
+    const first = await vault.copy(a.id, { parentId: folder.id }, OWNER)
+    const second = await vault.copy(a.id, { parentId: folder.id, index: 0 }, OWNER)
+    expect([first.path, second.path]).toEqual(['Box/A.md', 'Box/A 2.md'])
+    expect((await vault.getNode(second.id)).position).toBe(0)
+    const folderCopy = await vault.copy(folder.id, { parentId: null }, OWNER)
+    expect(folderCopy).toMatchObject({ path: 'Box copy', kind: 'folder' })
+    const inside = (await vault.tree()).filter((n) => n.parentId === folderCopy.id)
+    expect(inside.map((n) => n.title).toSorted()).toEqual(['A', 'A 2'])
+    await expect(vault.copy(folder.id, { parentId: first.id }, OWNER)).rejects.toThrow(
+      ValidationError,
+    )
+  })
+})
+
+describe('naming copies', () => {
+  it('names a copy as Finder does', () => {
+    expect(copyName('Plan')).toBe('Plan copy')
+    expect(copyName('Plan copy')).toBe('Plan copy')
+    expect(copyName('Plan copy 3')).toBe('Plan copy')
+    expect(copyName('Copy')).toBe('Copy copy')
+  })
+})
+
+describe('managing attachments', () => {
+  it('renames an attachment, refusing a name taken', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const page = await vault.createPage({ title: 'N', author: OWNER })
+    await vault.addAttachment(page.id, 'a.txt', new Uint8Array([1]))
+    await vault.addAttachment(page.id, 'b.txt', new Uint8Array([1]))
+    const renamed = await vault.renameAttachment(page.id, 'a.txt', 'Notes: v2.txt', OWNER)
+    expect(renamed).toMatchObject({
+      name: 'Notes- v2.txt',
+      markdownPath: 'N.assets/Notes-%20v2.txt',
+    })
+    expect(existsSync(join(dataDir, 'N.assets/Notes- v2.txt'))).toBe(true)
+    await expect(vault.renameAttachment(page.id, 'b.txt', 'B.TXT', OWNER)).resolves.toMatchObject({
+      name: 'B.TXT',
+    })
+    await expect(vault.renameAttachment(page.id, 'B.TXT', 'notes- v2.txt', OWNER)).rejects.toThrow(
+      ConflictError,
+    )
+    await expect(vault.renameAttachment(page.id, 'zzz', 'y', OWNER)).rejects.toThrow(NotFoundError)
+  })
+
+  it('copies attachments to another note, and into the same one', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const a = await vault.createPage({
+      title: 'A',
+      content: '[a.txt](A.assets/a.txt)\n',
+      author: OWNER,
+    })
+    const b = await vault.createPage({ title: 'B', author: OWNER })
+    await vault.addAttachment(a.id, 'a.txt', new Uint8Array([7]))
+    await vault.addAttachment(b.id, 'a.txt', new Uint8Array([1]))
+    const copied = await vault.transferAttachments(b.id, { fromId: a.id, names: ['a.txt'] }, OWNER)
+    expect(copied.map((f) => f.name)).toEqual(['a 2.txt'])
+    expect(await readFile(join(dataDir, 'B.assets/a 2.txt'))).toEqual(Buffer.from([7]))
+    expect(existsSync(join(dataDir, 'A.assets/a.txt'))).toBe(true)
+    const again = await vault.transferAttachments(a.id, { fromId: a.id, names: ['a.txt'] }, OWNER)
+    expect(again.map((f) => f.name)).toEqual(['a copy.txt'])
+  })
+
+  it('moves attachments, their links leaving the note they were in', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const a = await vault.createPage({
+      title: 'A',
+      content: 'See [a.txt](A.assets/a.txt) here.\n\n![p](A.assets/p.png)\n\nEnd\n',
+      author: OWNER,
+    })
+    const folder = await vault.createFolder({ title: 'Box' })
+    await vault.addAttachment(a.id, 'a.txt', new Uint8Array([7]))
+    await vault.addAttachment(a.id, 'p.png', new Uint8Array([8]))
+    const moved = await vault.transferAttachments(
+      folder.id,
+      { fromId: a.id, names: ['a.txt', 'p.png'], move: true },
+      OWNER,
+    )
+    expect(moved.map((f) => f.path)).toEqual(['Box.assets/a.txt', 'Box.assets/p.png'])
+    expect(existsSync(join(dataDir, 'A.assets'))).toBe(false)
+    // A folder pasted into becomes a page.
+    expect((await vault.getNode(folder.id)).kind).toBe('page')
+    expect((await vault.getNote(a.id)).content).toBe('See here.\n\nEnd\n')
+    await expect(
+      vault.transferAttachments(folder.id, { fromId: a.id, names: ['../x'] }, OWNER),
+    ).rejects.toThrow(ValidationError)
   })
 })

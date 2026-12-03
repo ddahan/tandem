@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The sidebar tree of pages (a page without content but with child pages shows as a folder),
 // with drag and drop (before, after or inside a node), several selected with ⌘- and ⇧-click
-// (utils/tree-selection.ts), inline renaming and a menu on each row (its ⋯ button, or a
-// right-click). It can be focused on one folder, showing only what is inside (a breadcrumb above
+// (utils/tree-selection.ts), inline renaming, cut, copy and paste as in Finder (usePasteboard)
+// and a menu on each row (its ⋯ button, or a right-click). It can be focused on one folder, showing only what is inside (a breadcrumb above
 // leads back up), and closes the folders it opened itself (utils/tree-view.ts). Its rows are
 // NoteTreeRow.
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useLocalStorage } from '@vueuse/core'
+import type { TreeNode } from '@tandem/shared'
 import { DELETE_FOREVER, DELETE_MANY_FOREVER, type TreeItem } from '~/composables/useTree'
 import { TREE_ROW, type DropZone } from '~/utils/tree-row'
 import { actedOn, clickRow, emptySelection, shownIds } from '~/utils/tree-selection'
@@ -20,7 +21,9 @@ const route = useRoute()
 const showError = useApiErrorToast()
 const { settings } = useSettings()
 const confirm = useConfirm()
+const toast = useToast()
 const favorites = useFavorites()
+const pasteboard = usePasteboard()
 // ⌘N in the installed app, ⌥⌘N in a browser tab (where ⌘N is the browser's).
 const appWindow = useAppWindow()
 const newPageKeys = computed(() => (appWindow.value ? ['meta', 'n'] : ['meta', 'alt', 'n']))
@@ -239,8 +242,9 @@ async function moveSibling(item: TreeItem, step: -1 | 1) {
 /**
  * Keys on a focused row (arrows, → ← are the tree's own: Finder's, open or close, or to the first
  * page inside or the one above): ↵ opens the page in a tab of its own (a double click), ⌘⌫ (or
- * Delete) to the trash, F2 to rename, ⌥↑/⌥↓ to reorder, ⌥→ focuses the tree on the row's folder
- * and ⌥← goes up a level. Listed on the Shortcuts page and in the row's menu.
+ * Delete) to the trash, F2 to rename, ⌘X ⌘C ⌘V to cut, copy and paste, ⌘D to duplicate, ⌥↑/⌥↓
+ * to reorder, ⌥→ focuses the tree on the row's folder and ⌥← goes up a level. Listed on the
+ * Shortcuts page and in the row's menu.
  */
 function onRowKeydown(event: KeyboardEvent, item: TreeItem) {
   if (renamingId.value) return
@@ -260,6 +264,11 @@ function onRowKeydown(event: KeyboardEvent, item: TreeItem) {
     handle(() => trash(item))
   } else if (event.key === 'F2') {
     handle(() => startRename(item))
+  } else if (commandOnly(event) && ['c', 'x', 'v', 'd'].includes(event.key.toLowerCase())) {
+    const key = event.key.toLowerCase()
+    if (key === 'c' || key === 'x') handle(() => putOnPasteboard(item, key === 'x'))
+    else if (key === 'v') handle(() => paste(item))
+    else handle(() => duplicate(item))
   } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     handle(() => moveSibling(item, event.key === 'ArrowUp' ? -1 : 1))
   } else if (event.altKey && event.key === 'ArrowRight' && canFocus(item)) {
@@ -267,6 +276,111 @@ function onRowKeydown(event: KeyboardEvent, item: TreeItem) {
   } else if (event.altKey && event.key === 'ArrowLeft' && focusId.value) {
     handle(focusUp)
   }
+}
+
+/** ⌘ (Ctrl elsewhere) alone, no other modifier. */
+function commandOnly(event: KeyboardEvent) {
+  return (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
+}
+
+// --- Cut, copy and paste (usePasteboard) ------------------------------------------------------
+
+/** Cut or copied: the row, or the selection it's in. Nothing moves until the paste. */
+function putOnPasteboard(item: TreeItem, cut: boolean) {
+  const ids = actedOnFrom(item)
+  pasteboard.setPages(ids, cut)
+  toast.add({
+    title: `${ids.length > 1 ? `${ids.length} pages` : `“${item.label}”`} ${cut ? 'cut' : 'copied'}`,
+    description: cut ? 'Paste (⌘V) where they go to move them.' : undefined,
+    icon: cut ? 'i-lucide-scissors' : 'i-lucide-copy',
+    duration: 2000,
+  })
+}
+
+/** Pages on the pasteboard, still in the tree. */
+const pastable = computed(() => {
+  const content = pasteboard.content.value
+  return content?.kind === 'pages' ? content.ids.filter((id) => tree.byId.value.has(id)) : []
+})
+
+/**
+ * Where a paste on `item` goes, as in Finder: inside it when it holds pages (a folder), right
+ * after it otherwise; with no row, at the top (or in the folder focused on), last.
+ */
+function pasteTarget(item: TreeItem | null): { parentId: string | null; index?: number } {
+  if (!item) return { parentId: focusId.value }
+  if (canFocus(item)) return { parentId: item.id }
+  const siblings = tree.childrenOf.value.get(item.node.parentId) ?? []
+  return {
+    parentId: item.node.parentId,
+    index: siblings.findIndex((n) => n.id === item.id) + 1,
+  }
+}
+
+/** Pastes the pages copied (copies) or cut (they move, and the pasteboard empties). */
+async function paste(item: TreeItem | null) {
+  const ids = pastable.value
+  const cut = pasteboard.content.value?.cut ?? false
+  if (!ids.length) return
+  const { parentId, index } = pasteTarget(item)
+  if (parentId && ids.some((id) => tree.isWithin(parentId, id))) {
+    toast.add({
+      title: 'A page can’t go inside itself',
+      icon: 'i-lucide-circle-alert',
+      color: 'error',
+    })
+    return
+  }
+  clearSelection()
+  if (parentId) openByHand(parentId)
+  if (cut) {
+    pasteboard.clear()
+    // Those moving from before the place it goes don't count in its index any more.
+    const siblings = tree.childrenOf.value.get(parentId) ?? []
+    const at =
+      index === undefined
+        ? undefined
+        : index - siblings.slice(0, index).filter((n) => ids.includes(n.id)).length
+    if (ids.length > 1) await tree.moveMany(ids, parentId, at)
+    else await tree.move(ids[0]!, parentId, at)
+    return
+  }
+  const copies = await tree.copyMany(
+    ids.map((id, i) => ({ id, parentId, index: index === undefined ? undefined : index + i })),
+  )
+  showPasted(copies)
+}
+
+/** Copies the row (or the selection it's in) right after itself, as Finder's Duplicate. */
+async function duplicate(item: TreeItem) {
+  clearSelection()
+  const copies = await tree.copyMany(
+    actedOnFrom(item).map((id) => {
+      const node = tree.byId.value.get(id)!
+      const siblings = tree.childrenOf.value.get(node.parentId) ?? []
+      return { id, parentId: node.parentId, index: siblings.findIndex((n) => n.id === id) + 1 }
+    }),
+  )
+  showPasted(copies)
+}
+
+/** The copies made: one opens (previewed), several are selected. */
+function showPasted(copies: TreeNode[]) {
+  const [first] = copies
+  if (copies.length > 1) selection.value = { ids: copies.map((c) => c.id), anchor: first!.id }
+  else if (first) void tabs.preview(`/notes/${first.id}`)
+}
+
+/** An empty folder in `parentId` (null: the top, or the folder focused on), its name edited. */
+async function newFolder(parentId: string | null = focusId.value) {
+  focusWillMove()
+  sectionOpen.value = true
+  if (parentId) openByHand(parentId)
+  const node = await tree.createFolder(parentId)
+  if (!node) return
+  await nextTick()
+  const item = findItem(tree.items.value, node.id)
+  if (item) startRename(item)
 }
 
 // Browsing with the arrows previews the page reached, as a click does (VS Code's explorer), once
@@ -319,7 +433,7 @@ async function createHere() {
 
 function menu(item: TreeItem): DropdownMenuItem[][] {
   const ids = actedOnFrom(item)
-  if (ids.length > 1) return selectionMenu(ids)
+  if (ids.length > 1) return selectionMenu(item, ids)
   return [
     [
       {
@@ -331,6 +445,11 @@ function menu(item: TreeItem): DropdownMenuItem[][] {
         label: 'New page inside',
         icon: 'i-lucide-file-plus',
         onSelect: () => void createInside(item),
+      },
+      {
+        label: 'New folder inside',
+        icon: 'i-lucide-folder-plus',
+        onSelect: () => void newFolder(item.id),
       },
       ...favoriteItems([item.id]),
       ...(canFocus(item) && item.id !== focusId.value
@@ -344,6 +463,7 @@ function menu(item: TreeItem): DropdownMenuItem[][] {
           ]
         : []),
     ],
+    editItems(item),
     [
       { label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => startRename(item) },
       {
@@ -392,6 +512,49 @@ function menu(item: TreeItem): DropdownMenuItem[][] {
   ]
 }
 
+/** Cut, Copy, Paste (pages on the pasteboard) and Duplicate, for a row or its selection. */
+function editItems(item: TreeItem): DropdownMenuItem[] {
+  const count = actedOnFrom(item).length
+  const many = count > 1 ? ` ${count} pages` : ''
+  return [
+    {
+      label: `Cut${many}`,
+      icon: 'i-lucide-scissors',
+      kbds: ['meta', 'x'],
+      onSelect: () => putOnPasteboard(item, true),
+    },
+    {
+      label: `Copy${many}`,
+      icon: 'i-lucide-copy',
+      kbds: ['meta', 'c'],
+      onSelect: () => putOnPasteboard(item, false),
+    },
+    ...pasteItems(item),
+    {
+      label: `Duplicate${many}`,
+      icon: 'i-lucide-copy-plus',
+      kbds: ['meta', 'd'],
+      onSelect: () => void duplicate(item),
+    },
+  ]
+}
+
+/** Paste, when pages are on the pasteboard: saying how many, and whether they move. */
+function pasteItems(item: TreeItem | null): DropdownMenuItem[] {
+  const count = pastable.value.length
+  if (!count) return []
+  const what = count > 1 ? `${count} pages` : 'page'
+  const into = item && canFocus(item) ? ' inside' : ''
+  return [
+    {
+      label: pasteboard.content.value?.cut ? `Move ${what} here${into}` : `Paste ${what}${into}`,
+      icon: 'i-lucide-clipboard-paste',
+      kbds: ['meta', 'v'],
+      onSelect: () => void paste(item),
+    },
+  ]
+}
+
 /** With favorites on: adds the pages to them, or removes one already there. */
 function favoriteItems(ids: string[]): DropdownMenuItem[] {
   if (!favorites.enabled.value) return []
@@ -427,7 +590,7 @@ function exportBookmarks(id: string) {
 }
 
 /** The menu of a selected row: for all of them. */
-function selectionMenu(ids: string[]): DropdownMenuItem[][] {
+function selectionMenu(item: TreeItem, ids: string[]): DropdownMenuItem[][] {
   return [
     [
       {
@@ -441,6 +604,7 @@ function selectionMenu(ids: string[]): DropdownMenuItem[][] {
       { label: 'Move to', icon: 'i-lucide-folder-input', children: moveTargets(ids) },
       ...favoriteItems(ids),
     ],
+    editItems(item),
     [
       {
         label: settings.value.trash ? `Move ${ids.length} to the trash` : `Delete ${ids.length}…`,
@@ -488,6 +652,8 @@ const rootMenu = computed<DropdownMenuItem[]>(() => [
     kbds: newPageKeys.value,
     onSelect: () => void createHere(),
   },
+  { label: 'New folder', icon: 'i-lucide-folder-plus', onSelect: () => void newFolder() },
+  ...pasteItems(null),
   ...(focusId.value
     ? [
         {
@@ -627,6 +793,7 @@ function reset() {
 provide(TREE_ROW, {
   currentId,
   selection,
+  cutIds: pasteboard.cutPages,
   dragged,
   dropTarget,
   renamingId,
@@ -673,6 +840,16 @@ provide(TREE_ROW, {
             variant="ghost"
             aria-label="Collapse all"
             @click="collapseAll"
+          />
+        </UTooltip>
+        <UTooltip :text="focusNode ? `New folder in “${focusNode.title}”` : 'New folder'">
+          <UButton
+            icon="i-lucide-folder-plus"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="New folder"
+            @click="newFolder()"
           />
         </UTooltip>
         <UTooltip

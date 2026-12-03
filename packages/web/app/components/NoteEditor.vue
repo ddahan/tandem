@@ -20,6 +20,7 @@ import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/st
 import type { Attachment, TreeNode } from '@tandem/shared'
 import {
   calendarDateOf,
+  decodeMarkdownPath,
   encodeMarkdownPath,
   formatSize,
   linkKey,
@@ -40,9 +41,12 @@ import {
   deletedFiles,
   deletedFilesKey,
   fileDeletedChange,
+  fileNameOfHref,
+  foreignFiles,
   isFromOutside,
   openFile,
   removesContent,
+  retargetFiles,
   type DeletedFilesMeta,
 } from '~/editor/file-chips'
 import {
@@ -56,6 +60,7 @@ import {
 import { wikiLinkStatusKey, type WikiLinkAttributes } from '~/editor/wiki-link'
 import { currentHeading, scrollParent } from '~/utils/current-heading'
 import { filesPrefix, normalizeMarkdown } from '~/utils/markdown-paths'
+import { announce } from '~/composables/useServerEvents'
 
 const props = defineProps<{
   /** Initial content, in editor form (see markdown-paths). */
@@ -464,6 +469,121 @@ async function offerToDelete(editor: Editor, names: string[]) {
       showError(error, `Couldn't delete ${name}`)
     }
   }
+}
+
+// --- Files cut, copied and pasted (usePasteboard) ------------------------------------------
+
+const pasteboard = usePasteboard()
+
+/** The note's own files in the selection (its file cards, chips and images). */
+function selectedFiles(editor: Editor): string[] {
+  const prefix = ownAssetsPrefix()
+  const names = new Set<string>()
+  editor.state.selection.content().content.descendants((node) => {
+    const hrefs = [
+      node.type.name === 'image' ? node.attrs.src : null,
+      ...node.marks.filter((mark) => mark.type.name === 'link').map((mark) => mark.attrs.href),
+    ]
+    for (const href of hrefs) {
+      if (
+        typeof href === 'string' &&
+        href.startsWith(prefix) &&
+        !href.slice(prefix.length).includes('/')
+      )
+        names.add(fileNameOfHref(href))
+    }
+  })
+  return [...names]
+}
+
+/**
+ * Files copied or cut with the text (⌘C, ⌘X) go on the pasteboard too, so that the side panel's
+ * Files of another note pastes them; text alone takes files off it (what is copied is the text).
+ * Files pasted from another note (their links point to its `.assets/`) are copied into this one,
+ * or moved when they were cut (their note no longer shows them), and the pasted links point to
+ * the note's own copies.
+ */
+function followPastedFiles(editor: Editor) {
+  const onCopy = (event: ClipboardEvent) => {
+    if (props.readOnly && event.type === 'cut') return
+    const names = selectedFiles(editor)
+    if (names.length) pasteboard.setFiles(props.noteId, names, event.type === 'cut')
+    else if (pasteboard.content.value?.kind === 'files') pasteboard.clear()
+  }
+  const dom = editor.view.dom
+  dom.addEventListener('copy', onCopy)
+  dom.addEventListener('cut', onCopy)
+  const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    if (!transaction.docChanged || props.readOnly) return
+    if (transaction.getMeta('uiEvent') !== 'paste' && transaction.getMeta('uiEvent') !== 'drop')
+      return
+    const prefix = ownAssetsPrefix()
+    const before = foreignFiles(transaction.before, prefix)
+    const pasted = [...foreignFiles(transaction.doc, prefix)].filter((href) => !before.has(href))
+    if (pasted.length) void bringFiles(editor, pasted)
+    else if (pasteboard.content.value?.kind === 'files' && pasteboard.content.value.cut) {
+      // Cut and pasted back in its own note: done.
+      if (pasteboard.content.value.noteId === props.noteId) pasteboard.clear()
+    }
+  }
+  editor.on('transaction', onTransaction)
+  return () => {
+    dom.removeEventListener('copy', onCopy)
+    dom.removeEventListener('cut', onCopy)
+    editor.off('transaction', onTransaction)
+  }
+}
+
+/** The note an attachment's editor address belongs to (`/files/<dir>/<Title>.assets/<name>`). */
+function noteOfFile(href: string): TreeNode | undefined {
+  const path = decodeMarkdownPath(href.slice('/files/'.length))
+  const assets = path.slice(0, path.lastIndexOf('/'))
+  const notePath = assets.replace(/\.assets$/, '.md')
+  return tree.nodes.value.find((node) => node.path === notePath)
+}
+
+/** Copies (or moves, cut) other notes' files pasted here, and points their links to the copies. */
+async function bringFiles(editor: Editor, hrefs: string[]) {
+  const bySource = new Map<string, string[]>()
+  for (const href of hrefs) {
+    const source = noteOfFile(href)
+    if (source) bySource.set(source.id, [...(bySource.get(source.id) ?? []), href])
+  }
+  const targets = new Map<string, string>()
+  const restored: string[] = []
+  for (const [fromId, sourceHrefs] of bySource) {
+    const names = sourceHrefs.map(fileNameOfHref)
+    const content = pasteboard.content.value
+    const move =
+      content?.kind === 'files' &&
+      content.cut &&
+      content.noteId === fromId &&
+      names.every((name) => content.names.includes(name))
+    try {
+      const files = await unwrap(
+        api.notes[':id'].attachments.transfer.$post({
+          param: { id: props.noteId },
+          json: { fromId, names, move },
+        }),
+      )
+      if (move) {
+        pasteboard.clear()
+        announce({ type: 'cards-changed', id: fromId })
+      }
+      for (const [i, file] of files.entries()) {
+        targets.set(sourceHrefs[i]!, `${filesPrefix(props.notePath)}${file.markdownPath}`)
+        restored.push(file.name)
+      }
+    } catch (error) {
+      showError(error, `Couldn't copy ${names.join(', ')} into this note`)
+    }
+  }
+  if (editor.isDestroyed || !targets.size) return
+  // Part of the paste: undoing it takes the copies' links away too.
+  const tr = retargetFiles(editor.state, targets)
+  const meta: DeletedFilesMeta = { restored }
+  if (tr) editor.view.dispatch(tr.setMeta(deletedFilesKey, meta).setMeta('addToHistory', false))
+  void loadFiles()
 }
 
 function markFiles(editor: CoreEditor | Editor, meta: DeletedFilesMeta) {
@@ -1193,7 +1313,12 @@ onMounted(() => {
   collectHeadings(editor)
   followHistory(editor)
   stopFollowingToolbars = followToolbars(editor)
-  stopFollowingFiles = followRemovedFiles(editor)
+  const stopRemoved = followRemovedFiles(editor)
+  const stopPasted = followPastedFiles(editor)
+  stopFollowingFiles = () => {
+    stopRemoved()
+    stopPasted()
+  }
   // A daily note drops the blocks of the earlier agenda, which lived in its text (editor/agenda).
   const tr = editor.state.tr
   if (day.value && editor.isEditable && dropOldAgenda(editor.state.doc, tr))
@@ -1252,6 +1377,23 @@ defineExpose({
     if (editor && !editor.isDestroyed) {
       editor.view.dispatch(fileDeletedChange(editor.state, name, ownAssetsPrefix()))
     }
+  },
+  /**
+   * A file renamed (from the side panel's Files): its images and links point to its new name, by
+   * a change out of the undo history; links back to its old name (an undo, a paste) can't come
+   * back (DeletedFiles), as the old name is gone.
+   */
+  fileRenamed(from: string, to: Attachment) {
+    const editor = editorRef.value?.editor
+    if (!editor || editor.isDestroyed) return
+    const prefix = ownAssetsPrefix()
+    const targets = new Map([
+      [`${prefix}${encodeURIComponent(from)}`, `${filesPrefix(props.notePath)}${to.markdownPath}`],
+    ])
+    const meta: DeletedFilesMeta = { deleted: [from], restored: [to.name] }
+    const tr = retargetFiles(editor.state, targets) ?? editor.state.tr
+    editor.view.dispatch(tr.setMeta(deletedFilesKey, meta).setMeta('addToHistory', false))
+    void loadFiles()
   },
   /** The TipTap editor (for the find bar). */
   editor: computed(() => editorRef.value?.editor),

@@ -43,9 +43,11 @@ export function useTree() {
 
   /**
    * How a node shows: every node is a page, and one without content but with child pages is a
-   * folder (on disk too: see TreeNode.empty).
+   * folder (on disk too: see TreeNode.empty), as is a folder on disk with nothing in it (one just
+   * made: New folder).
    */
   function kindOf(node: TreeNode): NodeKind {
+    if (node.kind === 'folder') return 'folder'
     return node.empty && childrenOf.value.get(node.id)?.length ? 'folder' : 'page'
   }
 
@@ -194,6 +196,60 @@ export function useTree() {
         for (const { id, to, now } of after) await place(id, to, now)
       },
     })
+  }
+
+  /**
+   * An empty folder (Finder's New Folder) in `parentId`: writing in it makes it a page. Undone:
+   * to the trash, as a new page.
+   */
+  async function createFolder(parentId: string | null = null, title = 'New folder') {
+    try {
+      const node = await unwrap(api.notes.$post({ json: { parentId, title, folder: true } }))
+      await refresh()
+      let trashId = ''
+      undoHistory.record({
+        label: 'New folder',
+        undo: async () => {
+          trashId = await trash(node.id)
+        },
+        redo: () => restore(trashId),
+      })
+      return node
+    } catch (error) {
+      showError(error, 'Could not create the folder')
+    }
+  }
+
+  /**
+   * Copies nodes (with what they hold), each into its `parentId` at its `index` (default: at the
+   * end), as one step of the undo history: undone, the copies go to the trash. The copies, in
+   * order (those that failed left out).
+   */
+  async function copyMany(copied: { id: string; parentId: string | null; index?: number }[]) {
+    const copies: TreeNode[] = []
+    try {
+      for (const { id, parentId, index } of copied) {
+        copies.push(
+          await unwrap(api.nodes[':id'].copy.$post({ param: { id }, json: { parentId, index } })),
+        )
+      }
+    } catch (error) {
+      showError(error, 'Could not copy')
+    }
+    await refresh()
+    if (!copies.length) return copies
+    const trashed: string[] = []
+    undoHistory.record({
+      label: copies.length > 1 ? `Copy ${copies.length} pages` : `Copy “${copies[0]!.title}”`,
+      undo: async () => {
+        trashed.length = 0
+        for (const copy of copies) trashed.push(await trash(copy.id))
+      },
+      redo: async () => {
+        for (const trashId of trashed.toReversed()) await restore(trashId)
+      },
+    })
+    return copies
   }
 
   /** Moves a node (optimistic: shown at once), without an undo step. */
@@ -366,6 +422,8 @@ export function useTree() {
     refresh,
     createPage,
     createPageNextTo,
+    createFolder,
+    copyMany,
     kindOf,
     rename,
     move,

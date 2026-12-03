@@ -21,6 +21,7 @@ const emit = defineEmits<{
   goToDatabase: [id: string]
   attach: [markdown: string]
   deleted: [attachment: Attachment]
+  renamed: [from: Attachment, to: Attachment]
 }>()
 
 const { settings } = useSettings()
@@ -79,6 +80,16 @@ const attachments = useTemplateRef('attachments')
       :own="pending ? undefined : own.files"
     >
       <template #actions>
+        <UTooltip v-if="attachments?.pastable" :text="attachments.pastable">
+          <UButton
+            icon="i-lucide-clipboard-paste"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :aria-label="attachments.pastable"
+            @click="attachments?.paste()"
+          />
+        </UTooltip>
         <UTooltip text="Add files">
           <UButton
             icon="i-lucide-plus"
@@ -97,6 +108,7 @@ const attachments = useTemplateRef('attachments')
         @count="(n) => (own.files = n)"
         @insert="(md) => emit('attach', md)"
         @deleted="(attachment) => emit('deleted', attachment)"
+        @renamed="(from, to) => emit('renamed', from, to)"
       />
       <template #empty>
         Drop files on the note, or

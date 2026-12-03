@@ -309,10 +309,15 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
           title: z.string().default('Untitled'),
           content: z.string().optional(),
           tags: z.array(z.string()).optional(),
+          /** An empty folder (Finder's New Folder): writing in it makes it a page. */
+          folder: z.boolean().optional(),
         }),
       ),
-      async (c) =>
-        c.json(await vault.createPage({ ...c.req.valid('json'), author: authorOf(c) }), 201),
+      async (c) => {
+        const { folder, ...input } = c.req.valid('json')
+        if (folder) return c.json(await vault.createFolder(input), 201)
+        return c.json(await vault.createPage({ ...input, author: authorOf(c) }), 201)
+      },
     )
     .get('/notes/:id', zValidator('param', idParam), async (c) =>
       c.json(await vault.getNote(c.req.valid('param').id)),
@@ -377,6 +382,16 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
       ),
       async (c) =>
         c.json(await vault.move(c.req.valid('param').id, c.req.valid('json'), authorOf(c))),
+    )
+    .post(
+      '/nodes/:id/copy',
+      zValidator('param', idParam),
+      zValidator(
+        'json',
+        z.object({ parentId: z.string().nullable(), index: z.number().int().min(0).optional() }),
+      ),
+      async (c) =>
+        c.json(await vault.copy(c.req.valid('param').id, c.req.valid('json'), authorOf(c)), 201),
     )
     .delete('/nodes/:id', zValidator('param', idParam), async (c) =>
       c.json(await vault.remove(c.req.valid('param').id)),
@@ -458,6 +473,36 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
       },
     )
 
+    // Files copied or moved from another note (cut and paste), and renamed.
+    .post(
+      '/notes/:id/attachments/transfer',
+      zValidator('param', idParam),
+      zValidator(
+        'json',
+        z.object({
+          fromId: z.string().min(1),
+          names: z.array(z.string().min(1)).min(1).max(500),
+          move: z.boolean().optional(),
+        }),
+      ),
+      async (c) =>
+        c.json(
+          await vault.transferAttachments(
+            c.req.valid('param').id,
+            c.req.valid('json'),
+            authorOf(c),
+          ),
+        ),
+    )
+    .patch(
+      '/notes/:id/attachments/:name',
+      zValidator('param', z.object({ id: z.string().min(1), name: z.string().min(1) })),
+      zValidator('json', z.object({ name: z.string().trim().min(1).max(200) })),
+      async (c) => {
+        const { id, name } = c.req.valid('param')
+        return c.json(await vault.renameAttachment(id, name, c.req.valid('json').name, authorOf(c)))
+      },
+    )
     .delete(
       '/notes/:id/attachments/:name',
       zValidator('param', z.object({ id: z.string().min(1), name: z.string().min(1) })),

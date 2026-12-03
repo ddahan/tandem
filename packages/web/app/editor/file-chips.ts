@@ -80,6 +80,81 @@ export function fileDeletedChange(state: EditorState, name: string, prefix: stri
   return tr.setMeta(deletedFilesKey, meta).setMeta('addToHistory', false)
 }
 
+/** The file name an editor address ends with (`…/a%20b.pdf` → `a b.pdf`). */
+export function fileNameOfHref(href: string): string {
+  const last = href.split('/').pop() ?? href
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
+}
+
+/**
+ * A transaction pointing the images and links of files to their new addresses (`targets`: old
+ * editor address → new one): a file renamed, or pasted from another note and copied into this
+ * one. A link whose text was its file's old name (a new card's title) takes the new name, an
+ * image's alt too. Null when the document shows none of them.
+ */
+export function retargetFiles(
+  state: EditorState,
+  targets: ReadonlyMap<string, string>,
+): Transaction | null {
+  const tr = state.tr
+  state.doc.descendants((node, pos) => {
+    if (node.type.name === 'image') {
+      const to = targets.get(node.attrs.src as string)
+      if (!to) return
+      const alt = node.attrs.alt === fileNameOfHref(node.attrs.src as string)
+      tr.setNodeMarkup(tr.mapping.map(pos), undefined, {
+        ...node.attrs,
+        src: to,
+        ...(alt ? { alt: fileNameOfHref(to) } : {}),
+      })
+      return
+    }
+    if (!node.isText) return
+    const link = node.marks.find(
+      (mark) => mark.type.name === 'link' && targets.has(mark.attrs.href as string),
+    )
+    if (!link) return
+    const href = link.attrs.href as string
+    const to = targets.get(href)!
+    const marks = node.marks.map((mark) =>
+      mark === link ? link.type.create({ ...link.attrs, href: to }) : mark,
+    )
+    const text = node.text === fileNameOfHref(href) ? fileNameOfHref(to) : node.text!
+    tr.replaceWith(
+      tr.mapping.map(pos),
+      tr.mapping.map(pos + node.nodeSize),
+      state.schema.text(text, marks),
+    )
+  })
+  return tr.docChanged ? tr : null
+}
+
+/**
+ * The attachments of other notes the document links to or shows (pasted from another note), by
+ * editor address: under `/files/`, in a `.assets/` folder, but not the note's own (`prefix`).
+ */
+export function foreignFiles(doc: ProseMirrorNode, prefix: string): Set<string> {
+  const hrefs = new Set<string>()
+  const add = (href: unknown) => {
+    if (
+      typeof href === 'string' &&
+      href.startsWith('/files/') &&
+      !href.startsWith(prefix) &&
+      isAttachmentHref(href)
+    )
+      hrefs.add(href)
+  }
+  doc.descendants((node) => {
+    if (node.type.name === 'image') add(node.attrs.src)
+    for (const mark of node.marks) if (mark.type.name === 'link') add(mark.attrs.href)
+  })
+  return hrefs
+}
+
 /** Content replaced from outside (setContent), or a change another extension appended to it. */
 export function isFromOutside(tr: Transaction): boolean {
   const root = tr.getMeta('appendedTransaction') as Transaction | undefined

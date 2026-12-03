@@ -35,7 +35,7 @@ const GROUPS: Group[] = [
         id: 'pages',
         icon: 'i-lucide-folder-tree',
         title: 'Pages, inside pages',
-        text: 'Everything is a page, and any page can hold pages: the sidebar’s tree. Drag pages to reorder or move them, ⌘-click or ⇧-click to select several; each row’s menu (or a right-click) creates, renames, deletes or opens them together. A page with pages inside but no text shows as a folder; writing in it makes it a page again. Above a note’s title, the breadcrumb links the pages it is in.',
+        text: 'Everything is a page, and any page can hold pages: the sidebar’s tree. Drag pages to reorder or move them, ⌘-click or ⇧-click to select several, cut, copy and paste them (⌘X ⌘C ⌘V) or duplicate them (⌘D), as in Finder; each row’s menu (or a right-click) creates pages and folders, renames, deletes or opens them together. A page with pages inside but no text shows as a folder, as does a new folder; writing in it makes it a page. Above a note’s title, the breadcrumb links the pages it is in.',
       },
       {
         id: 'tree-keys',
@@ -148,7 +148,7 @@ const GROUPS: Group[] = [
         id: 'files',
         icon: 'i-lucide-paperclip',
         title: 'Files',
-        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as cards when alone on their line (a title you write, the file’s name, size and date, previewed with Space as Quick Look does) or as chips in a sentence. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, to open, add or delete.',
+        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as cards when alone on their line (a title you write, the file’s name, size and date, previewed with Space as Quick Look does) or as chips in a sentence. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, managed as in Finder: select several, rename (F2), cut, copy and paste them into another note (its Files, or its text: a file card pasted from another note is copied into this one), download or delete.',
       },
       {
         id: 'databases',

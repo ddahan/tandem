@@ -12,6 +12,8 @@ export interface TreeRowContext {
   /** The page open, if the route shows one. */
   currentId: Ref<string | null>
   selection: Ref<TreeSelection>
+  /** The rows cut (usePasteboard), dimmed until they're pasted. */
+  cutIds: Ref<Set<string>>
   /** The rows being dragged. */
   dragged: Ref<string[]>
   dropTarget: Ref<{ id: string | null; zone: DropZone } | null>

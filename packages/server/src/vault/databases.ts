@@ -360,6 +360,26 @@ export class DatabaseStore {
   }
 
   /** Deletes the databases of these pages (deleted for good). */
+  /**
+   * A copy of database `id` (columns, view, rows) for page `nodeId`, when it is page `ownerId`'s
+   * own (a block showing another page's database shows it still). Its new id, or null.
+   */
+  async duplicate(id: string, ownerId: string, nodeId: string): Promise<string | null> {
+    const record = await this.db.select().from(databases).where(eq(databases.id, id)).get()
+    if (!record || record.nodeId !== ownerId) return null
+    const now = this.now()
+    const copy = newId()
+    await this.db
+      .insert(databases)
+      .values({ ...record, id: copy, nodeId, createdAt: now, updatedAt: now })
+    const rows = await this.db.select().from(databaseRows).where(eq(databaseRows.databaseId, id))
+    if (rows.length)
+      await this.db
+        .insert(databaseRows)
+        .values(rows.map((row) => Object.assign(row, { id: newId(), databaseId: copy })))
+    return copy
+  }
+
   async deleteForNodes(nodeIds: string[]): Promise<void> {
     if (nodeIds.length) await this.db.delete(databases).where(inArray(databases.nodeId, nodeIds))
   }

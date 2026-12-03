@@ -191,6 +191,26 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['F2']], label: 'Rename' },
       {
         keys: [
+          ['meta', 'x'],
+          ['meta', 'c'],
+        ],
+        label: 'Cut or copy',
+        description:
+          'The page with its pages and files (or the pages selected); a cut page is dimmed until it’s pasted.',
+      },
+      {
+        keys: [['meta', 'v']],
+        label: 'Paste',
+        description:
+          'Inside the folder (or page with pages) focused, otherwise right after the page: a copy, or the pages cut moved there.',
+      },
+      {
+        keys: [['meta', 'd']],
+        label: 'Duplicate',
+        description: 'A copy right after it, “… copy”. ⌘Z takes it back.',
+      },
+      {
+        keys: [
           ['alt', 'arrowup'],
           ['alt', 'arrowdown'],
         ],
@@ -207,6 +227,48 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
         label: 'Select several (with a click)',
         description:
           '⌘-click adds or removes a row, ⇧-click selects a range. ⌘⌫, dragging and the menu then act on all of them; Esc lets go.',
+      },
+    ],
+  },
+  {
+    id: 'files',
+    title: 'Files',
+    description: 'On a file focused in the side panel’s Files (click it, or Tab to it).',
+    icon: 'i-lucide-paperclip',
+    shortcuts: [
+      { keys: [['arrowup'], ['arrowdown']], label: 'Previous or next file' },
+      { keys: [['space']], label: 'Preview', description: 'Full screen, as Quick Look.' },
+      {
+        keys: [['F2']],
+        label: 'Rename',
+        description: 'The file itself: the note’s links follow it.',
+      },
+      {
+        keys: [
+          ['meta', 'x'],
+          ['meta', 'c'],
+        ],
+        label: 'Cut or copy',
+        description:
+          'The file (or those selected), to paste in another note’s Files or text; a cut file is dimmed until it’s pasted.',
+      },
+      {
+        keys: [['meta', 'v']],
+        label: 'Paste',
+        description:
+          'The files copied (copies) or cut (moved, their links leaving their note), linked at the end of the note.',
+      },
+      { keys: [['meta', 'a']], label: 'Select all' },
+      {
+        keys: [['meta', 'backspace'], ['delete']],
+        label: 'Delete',
+        description: 'For good, once confirmed: their links and images leave the note.',
+      },
+      {
+        keys: [['meta'], ['shift']],
+        label: 'Select several (with a click)',
+        description:
+          '⌘-click adds or removes a file, ⇧-click selects a range. The keys and the menu then act on all of them; Esc lets go.',
       },
     ],
   },
