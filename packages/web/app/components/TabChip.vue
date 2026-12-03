@@ -84,7 +84,7 @@ function onAuxClick(event: MouseEvent) {
         class="absolute inset-y-0.5 -end-[3px] w-0.5 rounded-full bg-primary"
         aria-hidden="true"
       />
-      <NodeIcon v-if="node" :icon="node.icon" :kind="tree.kindOf(node)" />
+      <NodeIcon v-if="node" :icon="node.icon" :kind="tree.iconKindOf(node)" />
       <UIcon v-else :name="info.iconOf(tab)" class="size-4 shrink-0" />
       <span class="min-w-0 truncate" :class="tab.preview && 'italic'">{{ title }}</span>
       <!-- Over the end of the title, on hover (or focus): it takes no room otherwise. -->
@@ -112,7 +112,7 @@ function onAuxClick(event: MouseEvent) {
         <template v-for="(page, depth) in path" :key="page.id">
           <UIcon v-if="depth" name="i-lucide-chevron-right" class="size-3 text-dimmed" />
           <span class="flex items-center gap-1">
-            <NodeIcon :icon="page.icon" :kind="tree.kindOf(page)" />
+            <NodeIcon :icon="page.icon" :kind="tree.iconKindOf(page)" />
             <span :class="depth === path.length - 1 && 'font-medium text-highlighted'">
               {{ page.title }}
             </span>

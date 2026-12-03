@@ -50,6 +50,10 @@ precisely. Prefer MCP or the CLI.
   makes it a folder again.
 - A note links only to its own attachments (`<Note title>.assets/`): the owner copies or moves
   files between notes (cut, copy and paste), which copies them into the note that shows them.
+- A folder holds files as Finder does: any file directly in it (not `.md`) is one of its files,
+  shown on its page and listed in its attachments. `attach_file` / `tandem attach` on a folder
+  keeps the file there, unlinked (no note is made; `insert` is ignored). Writing in a folder
+  makes it a note, and its files move into the note's `.assets/`.
 - Never delete notes unless the owner asked; deleted notes go to the trash.
 - Dates in notes are French-formatted (`17/10/2026`), the interface is in English.
 

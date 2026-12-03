@@ -250,7 +250,7 @@ function reset() {
               @dragover="onRowDragOver($event, node)"
               @dragend="reset"
             >
-              <NodeIcon :icon="node.icon" :kind="tree.kindOf(node)" />
+              <NodeIcon :icon="node.icon" :kind="tree.iconKindOf(node)" />
               <span class="min-w-0 flex-1 truncate">{{ node.title }}</span>
               <div
                 v-if="actionsFor === node.id"

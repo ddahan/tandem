@@ -3,6 +3,15 @@
 import { CALENDAR_DIR, calendarDateOf, type NodeKind, type TreeNode } from '@tandem/shared'
 import type { UndoStep } from '~/utils/undo-history'
 
+/** What a node's default icon shows: a page, a folder, or a folder of files. */
+export type IconKind = NodeKind | 'files'
+
+export const NODE_ICONS: Record<IconKind, string> = {
+  page: 'i-lucide-file-text',
+  folder: 'i-lucide-folder',
+  files: 'i-lucide-files',
+}
+
 export interface TreeItem {
   id: string
   label: string
@@ -51,6 +60,13 @@ export function useTree() {
     return node.empty && childrenOf.value.get(node.id)?.length ? 'folder' : 'page'
   }
 
+  /** Its icon's kind: a folder holding files but no pages shows them (FolderFiles) as Finder does. */
+  function iconKindOf(node: TreeNode): IconKind {
+    const kind = kindOf(node)
+    if (kind === 'folder' && node.files && !childrenOf.value.get(node.id)?.length) return 'files'
+    return kind
+  }
+
   // Daily notes on, their notes aren't in the tree (the calendar leads to them), nor their
   // Calendar folder once it holds nothing else.
   const { settings } = useSettings()
@@ -68,7 +84,7 @@ export function useTree() {
         id: node.id,
         label: node.title,
         node,
-        icon: kindOf(node) === 'folder' ? 'i-lucide-folder' : 'i-lucide-file-text',
+        icon: NODE_ICONS[iconKindOf(node)],
         children: children.length ? children : undefined,
       }
     })
@@ -425,6 +441,7 @@ export function useTree() {
     createFolder,
     copyMany,
     kindOf,
+    iconKindOf,
     rename,
     move,
     moveMany,

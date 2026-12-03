@@ -384,14 +384,121 @@ describe('folders, pages without content', () => {
     expect(await readFile(join(dataDir, 'Draft.md'), 'utf8')).toBe('')
   })
 
-  it('resolves links to folders, and attaching to one makes it a page', async () => {
+  it('resolves links to folders', async () => {
     const { vault } = await createTestVault()
     const folder = await vault.createFolder({ title: 'Box' })
     expect((await vault.resolveLink('Box'))?.id).toBe(folder.id)
     expect(await vault.attachments(folder.id)).toEqual([])
     expect(await vault.blame(folder.id)).toEqual([])
-    await vault.addAttachment(folder.id, 'a.txt', new TextEncoder().encode('a'))
-    expect((await vault.getNode(folder.id)).kind).toBe('page')
+  })
+})
+
+const bytes = (text: string) => new TextEncoder().encode(text)
+
+describe("a folder's files, as in Finder", () => {
+  it('keeps files in the folder itself: no note made, the tree counting them', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const folder = await vault.createFolder({ title: 'Box' })
+    const events: unknown[] = []
+    vault.events.on('event', (event) => events.push(event))
+    const file = await vault.addAttachment(folder.id, 'a b.txt', bytes('a'))
+    expect(file).toMatchObject({
+      name: 'a b.txt',
+      path: 'Box/a b.txt',
+      markdownPath: 'Box/a%20b.txt',
+    })
+    expect(existsSync(join(dataDir, 'Box/a b.txt'))).toBe(true)
+    expect(existsSync(join(dataDir, 'Box.md'))).toBe(false)
+    expect((await vault.getNode(folder.id)).kind).toBe('folder')
+    expect(events).toContainEqual({ type: 'tree' })
+    // Pages, hidden and Markdown files aren't its files.
+    await vault.createPage({ title: 'Inside', parentId: folder.id, author: OWNER })
+    await writeFile(join(dataDir, 'Box/.hidden'), 'h')
+    expect((await vault.attachments(folder.id)).map((f) => f.name)).toEqual(['a b.txt'])
+    expect((await vault.getNote(folder.id)).attachments.map((f) => f.name)).toEqual(['a b.txt'])
+    const nodes = await vault.tree()
+    expect(nodes.find((n) => n.id === folder.id)?.files).toBe(1)
+    expect(nodes.find((n) => n.title === 'Inside')?.files).toBeUndefined()
+    await expect(vault.addAttachment(folder.id, 'x.md', bytes('#'))).rejects.toThrow(
+      ValidationError,
+    )
+  })
+
+  it('renames and deletes them; the folder stays, even emptied', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const folder = await vault.createFolder({ title: 'Box' })
+    await vault.addAttachment(folder.id, 'a.txt', bytes('a'))
+    await vault.addAttachment(folder.id, 'b.txt', bytes('b'))
+    await expect(vault.renameAttachment(folder.id, 'a.txt', 'b.txt', OWNER)).rejects.toThrow(
+      ConflictError,
+    )
+    await expect(vault.renameAttachment(folder.id, 'a.txt', 'a.md', OWNER)).rejects.toThrow(
+      ValidationError,
+    )
+    expect((await vault.renameAttachment(folder.id, 'a.txt', 'c.txt', OWNER)).path).toBe(
+      'Box/c.txt',
+    )
+    await vault.deleteAttachment(folder.id, 'c.txt', OWNER)
+    await vault.deleteAttachment(folder.id, 'b.txt', OWNER)
+    expect(existsSync(join(dataDir, 'Box'))).toBe(true)
+    expect((await vault.getNode(folder.id)).files).toBe(0)
+  })
+
+  it('moves files between a note and a folder', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const a = await vault.createPage({
+      title: 'A',
+      content: '[a.txt](A.assets/a.txt)\n',
+      author: OWNER,
+    })
+    const folder = await vault.createFolder({ title: 'Box' })
+    await vault.addAttachment(a.id, 'a.txt', bytes('a'))
+    const [moved] = await vault.transferAttachments(
+      folder.id,
+      { fromId: a.id, names: ['a.txt'], move: true },
+      OWNER,
+    )
+    expect(moved?.path).toBe('Box/a.txt')
+    expect((await vault.getNote(a.id)).content).toBe('')
+    expect(existsSync(join(dataDir, 'Box.md'))).toBe(false)
+    const [back] = await vault.transferAttachments(
+      a.id,
+      { fromId: folder.id, names: ['a.txt'], move: true },
+      OWNER,
+    )
+    expect(back?.path).toBe('A.assets/a.txt')
+    expect(existsSync(join(dataDir, 'Box'))).toBe(true)
+    expect(await vault.attachments(folder.id)).toEqual([])
+  })
+
+  it("becomes a note's attachments when written in, and a folder's files again when erased", async () => {
+    const { vault, dataDir } = await createTestVault()
+    const folder = await vault.createFolder({ title: 'Box' })
+    await vault.createPage({ title: 'Inside', parentId: folder.id, author: OWNER })
+    await vault.addAttachment(folder.id, 'a.txt', bytes('a'))
+    await vault.saveContent(folder.id, 'Text\n', { author: OWNER })
+    expect(existsSync(join(dataDir, 'Box.assets/a.txt'))).toBe(true)
+    expect(existsSync(join(dataDir, 'Box/a.txt'))).toBe(false)
+    expect((await vault.attachments(folder.id)).map((f) => f.path)).toEqual(['Box.assets/a.txt'])
+    await vault.saveContent(folder.id, '', { author: OWNER })
+    expect((await vault.getNode(folder.id)).kind).toBe('folder')
+    expect(existsSync(join(dataDir, 'Box/a.txt'))).toBe(true)
+    expect(existsSync(join(dataDir, 'Box.assets'))).toBe(false)
+  })
+
+  it('copies them with the folder, and tells when Finder changes them', async () => {
+    const { vault, dataDir } = await createTestVault()
+    const folder = await vault.createFolder({ title: 'Box' })
+    await vault.addAttachment(folder.id, 'a.txt', bytes('a'))
+    const copy = await vault.copy(folder.id, { parentId: null }, OWNER)
+    expect(copy.path).toBe('Box copy')
+    expect(await readFile(join(dataDir, 'Box copy/a.txt'), 'utf8')).toBe('a')
+    const events: unknown[] = []
+    vault.events.on('event', (event) => events.push(event))
+    await writeFile(join(dataDir, 'Box/b.pdf'), 'b')
+    await vault.reconcile(['Box/b.pdf'])
+    expect(events).toContainEqual(expect.objectContaining({ type: 'note', id: folder.id }))
+    expect(events).toContainEqual({ type: 'tree' })
   })
 })
 
@@ -732,10 +839,10 @@ describe('managing attachments', () => {
       { fromId: a.id, names: ['a.txt', 'p.png'], move: true },
       OWNER,
     )
-    expect(moved.map((f) => f.path)).toEqual(['Box.assets/a.txt', 'Box.assets/p.png'])
+    expect(moved.map((f) => f.path)).toEqual(['Box/a.txt', 'Box/p.png'])
     expect(existsSync(join(dataDir, 'A.assets'))).toBe(false)
-    // A folder pasted into becomes a page.
-    expect((await vault.getNode(folder.id)).kind).toBe('page')
+    // A folder keeps them itself.
+    expect((await vault.getNode(folder.id)).kind).toBe('folder')
     expect((await vault.getNote(a.id)).content).toBe('See here.\n\nEnd\n')
     await expect(
       vault.transferAttachments(folder.id, { fromId: a.id, names: ['../x'] }, OWNER),

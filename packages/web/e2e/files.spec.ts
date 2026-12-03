@@ -1,6 +1,7 @@
 // Managing pages and files as in Finder: cut, copy and paste pages in the tree (⌘X ⌘C ⌘V),
 // duplicate (⌘D), new folders; a note's files selected, renamed, cut, copied and pasted between
-// notes from the side panel's Files, and file cards pasted from another note's text.
+// notes from the side panel's Files, and file cards pasted from another note's text; a folder's
+// own files, shown on its page as Finder shows them.
 import { expect, test, type Page } from '@playwright/test'
 import { api, createNote, noteContent, openNote, waitSaved } from './helpers'
 
@@ -251,4 +252,82 @@ test('files: pasted on a page of the tree, or dragged onto one', async ({ page }
     .poll(() => noteContent(page.request, open.id))
     .toContain('[e.txt](Fm%20drag%20open.assets/e.txt)')
   expect(await files(page, from.id)).toEqual([])
+})
+
+test("a folder's files: shown as Finder shows them, kept without a note", async ({ page }) => {
+  const box = await api<Node>(page.request, 'POST', '/notes', { title: 'Fm folder', folder: true })
+  const note = await createNote(
+    page.request,
+    'Fm folder note',
+    '[n.txt](Fm%20folder%20note.assets/n.txt)',
+  )
+  await attach(page, note.id, 'n.txt', 'N')
+  await page.goto(`/notes/${box.id}`)
+  const view = page.getByTestId('folder-files')
+  const file = (name: string) => view.locator(`[data-name="${name}"]`)
+
+  // Empty, it offers a place to drop them; added, they stay the folder's (no note made).
+  await expect(page.getByTestId('folder-files-empty')).toBeVisible()
+  await view.locator('input[type="file"]').setInputFiles([
+    { name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('a'.repeat(300)) },
+    { name: 'small.txt', mimeType: 'text/plain', buffer: Buffer.from('b') },
+  ])
+  await expect(file('big.txt')).toBeVisible()
+  await expect(file('small.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(page.locator('.ProseMirror')).toHaveCount(0)
+  expect((await tree(page)).find((n) => n.id === box.id)?.kind).toBe('folder')
+  await expect(page.getByTestId('side-files')).toHaveCount(0)
+
+  // A click selects (nothing opens), ⌘-click adds; a click beside them lets go.
+  await file('big.txt').click()
+  await expect(file('big.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(file('small.txt')).not.toHaveAttribute('data-selected')
+  await expect(page.getByRole('dialog')).toBeHidden()
+
+  // As a list, sorted by size (largest first), then by name again.
+  await page.getByRole('radio', { name: 'As a list' }).click()
+  await view.getByRole('button', { name: 'Size' }).click()
+  await expect(view.locator('[data-name]')).toHaveText([/big\.txt/, /small\.txt/])
+  await view.getByRole('button', { name: 'Size' }).click()
+  await expect(view.locator('[data-name]')).toHaveText([/small\.txt/, /big\.txt/])
+  await view.getByRole('button', { name: 'Name' }).click()
+
+  // F2 renames the file itself.
+  await file('small.txt').locator('[data-file-focus]').focus()
+  await page.keyboard.press('F2')
+  await expect(view.getByRole('textbox', { name: 'New name' })).toBeFocused()
+  await page.keyboard.type('tiny')
+  await page.keyboard.press('Enter')
+  await expect(file('tiny.txt')).toBeVisible()
+  expect(await files(page, box.id)).toEqual(['big.txt', 'tiny.txt'])
+
+  // Copied, then pasted in a note: a copy there, linked at its end.
+  await file('tiny.txt').locator('[data-file-focus]').focus()
+  await page.keyboard.press('ControlOrMeta+c')
+  await page.getByTestId('tree-Fm folder note').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Paste file into “Fm folder note”' }).click()
+  await expect.poll(() => files(page, note.id)).toEqual(['n.txt', 'tiny.txt'])
+  await expect
+    .poll(() => noteContent(page.request, note.id))
+    .toContain('[tiny.txt](Fm%20folder%20note.assets/tiny.txt)')
+
+  // A note's file dragged onto the folder moves there, unlinked: the folder stays one.
+  await openNote(page, note.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  await page
+    .getByTestId('side-files')
+    .locator('[data-name="n.txt"]')
+    .dragTo(page.getByTestId('tree-Fm folder'))
+  await expect.poll(() => files(page, box.id)).toEqual(['big.txt', 'n.txt', 'tiny.txt'])
+  await expect.poll(() => noteContent(page.request, note.id)).not.toContain('n.txt')
+  expect((await tree(page)).find((n) => n.id === box.id)?.kind).toBe('folder')
+
+  // ⌘⌫ deletes them, asked once.
+  await page.goto(`/notes/${box.id}`)
+  await file('big.txt').click()
+  await file('n.txt').click(meta)
+  await file('n.txt').locator('[data-file-focus]').focus()
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete 2 files' }).click()
+  await expect.poll(() => files(page, box.id)).toEqual(['tiny.txt'])
 })

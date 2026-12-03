@@ -69,7 +69,7 @@ Writing (content from arguments, --file, or standard input)
   move <note> [--to <parent>]   move under another page or folder (default: the root)
   delete <note>                 move to the trash
   restore <note> <version-id>   restore a version
-  attach <note> <file>          attach a file (--name, --insert to append its link)
+  attach <note> <file>          attach a file (--name, --insert to append its link; a folder keeps it)
   daily [content]               today's daily note (created if needed), or --date YYYY-MM-DD;
                                 with content (or --file), added at its end
 
@@ -891,7 +891,8 @@ async function execute(
       const markdown = attachment.isImage
         ? `![${attachment.name}](${attachment.markdownPath})`
         : `[${attachment.name}](${attachment.markdownPath})`
-      if (values.insert)
+      // A folder keeps the file as Finder does: nothing links it (no note is made).
+      if (values.insert && node.kind !== 'folder')
         await call(
           client.notes[':id'].append.$post({ param: { id: node.id }, json: { content: markdown } }),
         )

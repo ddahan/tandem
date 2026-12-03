@@ -137,14 +137,18 @@ export function retargetFiles(
  * The attachments of other notes the document links to or shows (pasted from another note), by
  * editor address: under `/files/`, in a `.assets/` folder, but not the note's own (`prefix`).
  */
-export function foreignFiles(doc: ProseMirrorNode, prefix: string): Set<string> {
+export function foreignFiles(
+  doc: ProseMirrorNode,
+  prefix: string,
+  isFile: (href: string) => boolean = isAttachmentHref,
+): Set<string> {
   const hrefs = new Set<string>()
   const add = (href: unknown) => {
     if (
       typeof href === 'string' &&
       href.startsWith('/files/') &&
       !href.startsWith(prefix) &&
-      isAttachmentHref(href)
+      isFile(href)
     )
       hrefs.add(href)
   }

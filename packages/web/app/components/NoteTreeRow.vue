@@ -102,7 +102,7 @@ function onFocusout(event: FocusEvent) {
       />
     </button>
     <span v-else class="size-5 shrink-0" />
-    <NodeIcon :icon="item.node.icon" :kind="tree.kindOf(item.node)" />
+    <NodeIcon :icon="item.node.icon" :kind="tree.iconKindOf(item.node)" />
 
     <UInput
       v-if="renaming"

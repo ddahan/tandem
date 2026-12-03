@@ -1782,7 +1782,7 @@ test('shows a page without content but with child pages as a folder, until writt
   await expect(page).toHaveURL(`/notes/${parent.id}`)
   await expect(page.locator('.ProseMirror p[data-placeholder]').first()).toHaveAttribute(
     'data-placeholder',
-    'Write here to turn this folder into a note.',
+    'Write here to turn this folder into a note, or drop files to keep them in it.',
   )
   const pages = page.getByTestId('sub-pages')
   await expect(pages.getByRole('link')).toHaveText(['Health'])

@@ -1,20 +1,14 @@
 <script setup lang="ts">
 // Files attached to the note (its `.assets` folder), in the Items tab's Files, managed as in
-// Finder: open them, view images, add more (`pick`: the computer's file picker, from the
-// section's + and empty line; dropping them on the note works too), select several (⌘-click,
-// ⇧-click, ⌘A: utils/tree-selection), rename one in place (F2), cut, copy and paste them between
-// notes (usePasteboard: pasted files are added at the end of the note), download, and delete them
-// (for good, their links and images leaving the note: the note page takes them out, on
-// `deleted`; a rename's links follow, on `renamed`), or drag them onto a page of the tree. Each row has a menu (⋯ or a right-click).
-// Reports how many.
-import type { DropdownMenuItem } from '@nuxt/ui'
-import { attachmentMarkdown, formatSize, type Attachment } from '@tandem/shared'
+// Finder (useFileList: select, preview, rename, cut, copy, paste, download, delete, drag onto a
+// page of the tree). A plain click previews a file (FileViewer), when the browser can show it;
+// other files open in a new tab (the link). Files are added with the computer's file picker
+// (`pick`: the section's + and empty line; dropping them on the note works too), and linked in
+// the note (`insert`); deleted ones' links leave the note (`deleted`), a rename's follow
+// (`renamed`). Reports how many.
+import { formatSize, type Attachment } from '@tandem/shared'
 import { fileIconSvg } from '~/utils/file-icons'
-import { previewKindOf } from '~/utils/file-preview'
-import { filesPrefix } from '~/utils/markdown-paths'
 import { keepMovedFocus } from '~/utils/menu-focus'
-import { clickRow, emptySelection } from '~/utils/tree-selection'
-import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
 
 const props = defineProps<{ noteId: string; notePath: string }>()
 const emit = defineEmits<{
@@ -25,371 +19,44 @@ const emit = defineEmits<{
   renamed: [from: Attachment, to: Attachment]
   count: [count: number]
 }>()
-const api = useApi()
-const showError = useApiErrorToast()
-const confirm = useConfirm()
-const toast = useToast()
-const pasteboard = usePasteboard()
-const tree = useTree()
 
-const attachments = ref<Attachment[]>([])
-const load = async () => {
-  attachments.value = await unwrap(
-    api.notes[':id'].attachments.$get({ param: { id: props.noteId } }),
-  ).catch(() => [])
-  const names = new Set(attachments.value.map((a) => a.name))
-  if (selection.value.ids.some((name) => !names.has(name)))
-    selection.value = { ...selection.value, ids: selection.value.ids.filter((n) => names.has(n)) }
-  emit('count', attachments.value.length)
-}
-onMounted(load)
-useServerEvents((event) => {
-  if ((event.type === 'note' && event.id === props.noteId) || event.type === 'resync') void load()
+const root = useTemplateRef<HTMLElement>('root')
+const list = useFileList({
+  nodeId: () => props.noteId,
+  nodePath: () => props.notePath,
+  root: () => root.value,
+  onInsert: (markdown) => emit('insert', markdown),
+  onDeleted: (attachment) => emit('deleted', attachment),
+  onRenamed: (from, to) => emit('renamed', from, to),
 })
+const {
+  files: attachments,
+  selected,
+  cut,
+  renaming,
+  renameValue,
+  active,
+  menuOpen,
+  viewed,
+  viewing,
+  contextItems,
+} = list
+watch(
+  () => attachments.value.length,
+  (count) => emit('count', count),
+)
+watch(list.loaded, () => emit('count', attachments.value.length))
 
-const url = (attachment: Attachment) =>
-  `/files/${attachment.path.split('/').map(encodeURIComponent).join('/')}`
-
-// --- Selecting ---------------------------------------------------------------------------------
-
-// As in the pages' tree, by name: ⌘-click adds a file or takes it out, ⇧-click selects from the
-// last one clicked, ⌘A all of them; a plain click or Esc lets go. One file selected counts here
-// (no file is "the open one" to start from).
-const selection = ref(emptySelection())
-const selected = computed(() => new Set(selection.value.ids))
-const cut = computed(() => pasteboard.cutFiles(props.noteId))
-
-/** What an action on `attachment` acts on: the selection when it's in it, otherwise itself. */
-function actedOn(attachment: Attachment): Attachment[] {
-  if (!selected.value.has(attachment.name)) return [attachment]
-  return attachments.value.filter((a) => selected.value.has(a.name))
-}
-
-// A plain click previews the file full screen (FileViewer, as a file card or a double click on
-// an image in the note), when the browser can show it; other files open in a new tab (the link).
-// ⌘ (or Ctrl) and ⇧ select. `viewed` outlives `viewing` so the viewer keeps its file while it
-// closes.
-const viewed = ref<Attachment | null>(null)
-const viewing = ref(false)
+// ⌘ (or Ctrl) and ⇧ select; a plain click previews (⌥-click opens the link).
 function onClick(event: MouseEvent, attachment: Attachment) {
-  const shown = attachments.value.map((a) => a.name)
-  const result = clickRow(selection.value, event, attachment.name, shown, null)
-  selection.value = result.selection
-  if (result.selecting) {
+  if (list.select(event, attachment)) {
     event.preventDefault()
     return
   }
-  if (previewKindOf(attachment.name) === 'none' || event.altKey) return
+  if (!list.previewable(attachment) || event.altKey) return
   event.preventDefault()
-  preview(attachment)
+  list.preview(attachment)
 }
-
-function preview(attachment: Attachment) {
-  viewed.value = attachment
-  viewing.value = true
-}
-
-function download(files: Attachment[]) {
-  for (const file of files) {
-    const link = document.createElement('a')
-    link.href = url(file)
-    link.download = file.name
-    link.click()
-  }
-}
-
-// Dragged onto a page of the tree, the file (or those selected) goes there (NoteTree).
-function onDragStart(event: DragEvent, attachment: Attachment) {
-  if (!event.dataTransfer) return
-  const names = actedOn(attachment).map((a) => a.name)
-  event.dataTransfer.setData(FILES_DRAG_TYPE, JSON.stringify({ noteId: props.noteId, names }))
-  event.dataTransfer.effectAllowed = 'copyMove'
-}
-
-// --- Renaming ------------------------------------------------------------------------------
-
-const renaming = ref<string | null>(null)
-const renameValue = ref('')
-
-function startRename(attachment: Attachment) {
-  renaming.value = attachment.name
-  renameValue.value = attachment.name
-  // As Finder: the name selected without its extension.
-  void nextTick(() => {
-    const input = document.querySelector<HTMLInputElement>('input[data-testid="file-rename"]')
-    const dot = attachment.name.lastIndexOf('.')
-    input?.focus()
-    input?.setSelectionRange(0, dot > 0 ? dot : attachment.name.length)
-  })
-}
-
-async function commitRename() {
-  const name = renaming.value
-  renaming.value = null
-  const next = renameValue.value.trim()
-  const attachment = attachments.value.find((a) => a.name === name)
-  if (!attachment || !next || next === name) return
-  try {
-    const renamed = await unwrap(
-      api.notes[':id'].attachments[':name'].$patch({
-        param: { id: props.noteId, name: attachment.name },
-        json: { name: next },
-      }),
-    )
-    selection.value = emptySelection()
-    emit('renamed', attachment, renamed)
-  } catch (error) {
-    showError(error, `Couldn't rename ${attachment.name}`)
-  }
-  await load()
-  focusRow(next)
-}
-
-function cancelRename() {
-  const name = renaming.value
-  renaming.value = null
-  if (name) focusRow(name)
-}
-
-// --- Cut, copy and paste -------------------------------------------------------------------
-
-/**
- * Cut or copied: on the pasteboard (for another note's Files), and as links on the clipboard
- * (for a note's text: pasted there, they are copied into that note, or moved when cut).
- */
-function putOnPasteboard(files: Attachment[], isCut: boolean) {
-  pasteboard.setFiles(
-    props.noteId,
-    files.map((f) => f.name),
-    isCut,
-  )
-  void writeClipboard(files)
-  toast.add({
-    title: `${files.length > 1 ? `${files.length} files` : files[0]!.name} ${isCut ? 'cut' : 'copied'}`,
-    description: isCut
-      ? 'Paste (⌘V) in another note’s Files or text to move them.'
-      : 'Paste (⌘V) in a note’s Files or text.',
-    icon: isCut ? 'i-lucide-scissors' : 'i-lucide-copy',
-    duration: 2000,
-  })
-}
-
-function escapeHtml(text: string) {
-  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-}
-
-async function writeClipboard(files: Attachment[]) {
-  const prefix = filesPrefix(props.notePath)
-  const html = files
-    .map((f) => {
-      const src = escapeHtml(`${prefix}${f.markdownPath}`)
-      return f.isImage
-        ? `<p><img src="${src}" alt="${escapeHtml(f.name)}"></p>`
-        : `<p><a href="${src}">${escapeHtml(f.name)}</a></p>`
-    })
-    .join('')
-  try {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([files.map(attachmentMarkdown).join('\n\n')], {
-          type: 'text/plain',
-        }),
-      }),
-    ])
-  } catch {
-    // The browser refused: the pasteboard still pastes them in a note's Files.
-  }
-}
-
-/** Files on the pasteboard this note can take: what pasting does, or '' (none). */
-const pastable = computed(() => {
-  const content = pasteboard.content.value
-  if (content?.kind !== 'files' || !content.names.length) return ''
-  if (content.cut && content.noteId === props.noteId) return ''
-  if (!tree.byId.value.has(content.noteId)) return ''
-  const what = content.names.length > 1 ? `${content.names.length} files` : content.names[0]!
-  return content.cut ? `Move ${what} here` : `Paste ${what}`
-})
-
-/**
- * Pastes the files copied (copies) or cut (they move, their links leaving their note, and the
- * pasteboard empties): linked at the end of the note, as picked files are (usePasteboard).
- */
-async function paste() {
-  if (!pastable.value) return
-  try {
-    const files = await pasteboard.pasteFiles(props.noteId)
-    selection.value = { ids: files.map((f) => f.name), anchor: files[0]?.name ?? null }
-  } catch (error) {
-    showError(error, 'Couldn’t paste')
-  }
-  await load()
-}
-
-defineExpose({ pick: () => picker.value?.click(), paste, pastable })
-
-// --- Deleting ------------------------------------------------------------------------------
-
-async function remove(files: Attachment[]) {
-  const one = files.length === 1
-  const confirmed = await confirm({
-    title: one ? `Delete ${files[0]!.name}?` : `Delete ${files.length} files?`,
-    description: `${one ? 'The file is' : 'The files are'} deleted for good, and ${one ? 'its' : 'their'} links and images leave the note. Deleting is definitive: undo won’t bring ${one ? 'it' : 'them'} back.`,
-    confirmLabel: one ? 'Delete the file' : `Delete ${files.length} files`,
-    confirmColor: 'error',
-    icon: 'i-lucide-trash-2',
-  })
-  if (!confirmed) return
-  selection.value = emptySelection()
-  for (const attachment of files) {
-    // The file first: its links leave the note only once it is gone (a failed delete keeps them).
-    try {
-      await unwrap(
-        api.notes[':id'].attachments[':name'].$delete({
-          param: { id: props.noteId, name: attachment.name },
-        }),
-      )
-      emit('deleted', attachment)
-    } catch (error) {
-      showError(error, `Couldn't delete ${attachment.name}`)
-    }
-  }
-  await load()
-}
-
-// --- Menu and keys -------------------------------------------------------------------------
-
-function menu(attachment: Attachment): DropdownMenuItem[][] {
-  const files = actedOn(attachment)
-  const many = files.length > 1 ? ` ${files.length} files` : ''
-  const pasteItem: DropdownMenuItem[] = pastable.value
-    ? [
-        {
-          label: pastable.value,
-          icon: 'i-lucide-clipboard-paste',
-          kbds: ['meta', 'v'],
-          onSelect: paste,
-        },
-      ]
-    : []
-  return [
-    files.length > 1
-      ? [{ label: `Download${many}`, icon: 'i-lucide-download', onSelect: () => download(files) }]
-      : [
-          ...(previewKindOf(attachment.name) === 'none'
-            ? []
-            : [
-                {
-                  label: 'Preview',
-                  icon: 'i-lucide-eye',
-                  kbds: ['space'],
-                  onSelect: () => preview(attachment),
-                },
-              ]),
-          {
-            label: 'Open in a new tab',
-            icon: 'i-lucide-external-link',
-            onSelect: () => void window.open(url(attachment), '_blank', 'noopener'),
-          },
-          { label: 'Download', icon: 'i-lucide-download', onSelect: () => download(files) },
-          {
-            label: 'Rename',
-            icon: 'i-lucide-pencil',
-            kbds: ['F2'],
-            onSelect: () => startRename(attachment),
-          },
-        ],
-    [
-      {
-        label: `Cut${many}`,
-        icon: 'i-lucide-scissors',
-        kbds: ['meta', 'x'],
-        onSelect: () => putOnPasteboard(files, true),
-      },
-      {
-        label: `Copy${many}`,
-        icon: 'i-lucide-copy',
-        kbds: ['meta', 'c'],
-        onSelect: () => putOnPasteboard(files, false),
-      },
-      ...pasteItem,
-    ],
-    [
-      {
-        label: `Delete${many}`,
-        icon: 'i-lucide-trash-2',
-        color: 'error' as const,
-        kbds: ['meta', 'backspace'],
-        onSelect: () => void remove(files),
-      },
-    ],
-  ]
-}
-
-// A right-click opens the menu of the file under the pointer. One menu for the list.
-const contextFile = ref<Attachment | null>(null)
-const contextItems = computed(() => (contextFile.value ? menu(contextFile.value) : []))
-function onContextMenu(event: MouseEvent) {
-  const name = (event.target as HTMLElement).closest<HTMLElement>('[data-name]')?.dataset.name
-  contextFile.value = attachments.value.find((a) => a.name === name) ?? null
-  if (!contextFile.value) event.stopPropagation()
-}
-
-/** The row whose ⋯ button shows: under the pointer, focused, or its menu open. */
-const active = ref<string | null>(null)
-const menuOpen = ref<string | null>(null)
-
-function focusRow(name: string) {
-  void nextTick(() =>
-    document
-      .querySelector<HTMLElement>(`[data-testid="side-files"] [data-name="${CSS.escape(name)}"] a`)
-      ?.focus(),
-  )
-}
-
-/**
- * Keys on a focused file, as in Finder: Space previews, F2 renames, ⌘X ⌘C ⌘V cut, copy and
- * paste, ⌘A selects all, ⌘⌫ (or Delete) deletes, ↑ ↓ go from file to file, Esc lets go of the
- * selection. Listed on the Shortcuts page and in the row's menu.
- */
-function onKeydown(event: KeyboardEvent) {
-  if (renaming.value) return
-  const name = (event.target as HTMLElement).closest<HTMLElement>('[data-name]')?.dataset.name
-  const attachment = attachments.value.find((a) => a.name === name)
-  if (!attachment) return
-  const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
-  const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-  const key = event.key.toLowerCase()
-  const handle = (action: () => unknown) => {
-    event.preventDefault()
-    event.stopPropagation()
-    void action()
-  }
-  if (key === ' ' && plain && previewKindOf(attachment.name) !== 'none') {
-    handle(() => preview(attachment))
-  } else if (key === 'f2') {
-    handle(() => startRename(attachment))
-  } else if (command && (key === 'c' || key === 'x')) {
-    handle(() => putOnPasteboard(actedOn(attachment), key === 'x'))
-  } else if (command && key === 'v') {
-    handle(paste)
-  } else if (command && key === 'a') {
-    handle(() => {
-      selection.value = { ids: attachments.value.map((a) => a.name), anchor: attachment.name }
-    })
-  } else if ((key === 'backspace' && command) || key === 'delete') {
-    handle(() => remove(actedOn(attachment)))
-  } else if ((key === 'arrowdown' || key === 'arrowup') && plain) {
-    const index = attachments.value.indexOf(attachment) + (key === 'arrowdown' ? 1 : -1)
-    const next = attachments.value[index]
-    if (next) handle(() => focusRow(next.name))
-  } else if (key === 'escape' && selection.value.ids.length) {
-    handle(() => (selection.value = emptySelection()))
-  }
-}
-
-// --- Adding ------------------------------------------------------------------------------------
 
 // "Click here": the computer's file picker (dropping files on the note is the other way).
 const picker = useTemplateRef<HTMLInputElement>('picker')
@@ -397,38 +64,14 @@ function picked(event: Event) {
   const input = event.target as HTMLInputElement
   const chosen = [...(input.files ?? [])]
   input.value = ''
-  void upload(chosen)
+  void list.upload(chosen)
 }
 
-async function upload(chosen: File[] | null | undefined) {
-  if (!chosen?.length) return
-  for (const file of chosen) {
-    if (
-      file.size > 10 * 1024 * 1024 &&
-      !(await confirm({
-        title: 'Large file',
-        description: `${file.name} is over 10 MB. Large files make your data folder (and its sync) heavier.`,
-        confirmLabel: 'Attach anyway',
-        icon: 'i-lucide-paperclip',
-      }))
-    ) {
-      continue
-    }
-    try {
-      const attachment = await unwrap(
-        api.notes[':id'].attachments.$post({ param: { id: props.noteId }, form: { file } }),
-      )
-      emit('insert', attachmentMarkdown(attachment))
-    } catch (error) {
-      showError(error, 'Upload failed')
-    }
-  }
-  await load()
-}
+defineExpose({ pick: () => picker.value?.click(), paste: list.paste, pastable: list.pastable })
 </script>
 
 <template>
-  <div data-testid="side-files">
+  <div ref="root" data-testid="side-files">
     <input
       ref="picker"
       type="file"
@@ -438,7 +81,7 @@ async function upload(chosen: File[] | null | undefined) {
       @change="picked"
     />
     <UContextMenu v-if="attachments.length" :items="contextItems" :content="keepMovedFocus">
-      <ul class="space-y-0.5" @contextmenu.capture="onContextMenu" @keydown="onKeydown">
+      <ul class="space-y-0.5" @contextmenu.capture="list.onContextMenu" @keydown="list.onKeydown">
         <li
           v-for="attachment in attachments"
           :key="attachment.path"
@@ -454,7 +97,7 @@ async function upload(chosen: File[] | null | undefined) {
           @pointerleave="active = null"
           @focusin="active = attachment.name"
           draggable="true"
-          @dragstart="onDragStart($event, attachment)"
+          @dragstart="list.onDragStart($event, attachment)"
         >
           <!-- eslint-disable-next-line vue/no-v-html -- bundled icon SVG (file-icons.generated.ts) -->
           <span
@@ -469,13 +112,14 @@ async function upload(chosen: File[] | null | undefined) {
             aria-label="New name"
             class="min-w-0 flex-1"
             data-testid="file-rename"
-            @keydown.enter.prevent="commitRename"
-            @keydown.esc.prevent.stop="cancelRename"
-            @blur="commitRename"
+            @keydown.enter.prevent="list.commitRename"
+            @keydown.esc.prevent.stop="list.cancelRename"
+            @blur="list.commitRename"
           />
           <a
             v-else
-            :href="url(attachment)"
+            :href="list.url(attachment)"
+            data-file-focus
             target="_blank"
             rel="noopener"
             draggable="false"
@@ -494,7 +138,7 @@ async function upload(chosen: File[] | null | undefined) {
               (active === attachment.name || menuOpen === attachment.name)
             "
             :open="menuOpen === attachment.name"
-            :items="menu(attachment)"
+            :items="list.menu(attachment)"
             :content="{ align: 'end', ...keepMovedFocus }"
             @update:open="(open) => (menuOpen = open ? attachment.name : null)"
           >
@@ -514,7 +158,7 @@ async function upload(chosen: File[] | null | undefined) {
 
     <FileViewer
       v-model:open="viewing"
-      :src="viewed && url(viewed)"
+      :src="viewed && list.url(viewed)"
       :name="viewed?.name ?? ''"
       :description="viewed ? formatSize(viewed.size) : undefined"
     />

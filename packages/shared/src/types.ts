@@ -26,11 +26,22 @@ export interface TreeNode {
    * one with no content and child pages shows as a folder, and is one on disk once saved so.
    */
   empty: boolean
+  /**
+   * A folder's own files (not pages, nothing hidden): how many, when the tree was read. A folder
+   * holding files shows them as Finder does. Absent for pages, and where nodes are only named.
+   */
+  files?: number
 }
 
+/**
+ * A file of a note (in its `.assets/` folder) or of a folder (directly in it, as in Finder).
+ */
 export interface Attachment {
   name: string
-  /** Path to use in the note's Markdown, relative to the note (`Foo.assets/a%20b.png`). */
+  /**
+   * Path to use in Markdown, relative to the note's folder (`Foo.assets/a%20b.png`; a folder's
+   * file: `Foo/a%20b.png`).
+   */
   markdownPath: string
   /** Path relative to the data folder, for `/files/<path>` URLs. */
   path: string

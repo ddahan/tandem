@@ -15,6 +15,7 @@ import { focusedItems, reveal, setByHand } from '~/utils/tree-view'
 import { BOOKMARK_DRAG_TYPE, BOOKMARK_FROM_TYPE } from '~/editor/bookmark'
 import { NODES_DRAG_TYPE } from '~/composables/useFavorites'
 import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
+import { NODE_ICONS } from '~/composables/useTree'
 
 const tree = useTree()
 const bookmarks = useBookmarks()
@@ -677,7 +678,7 @@ function moveTargets(ids: string[]): DropdownMenuItem[] {
       if (item.children || tree.kindOf(item.node) === 'folder') {
         targets.push({
           label: label.join(' / '),
-          icon: tree.kindOf(item.node) === 'folder' ? 'i-lucide-folder' : 'i-lucide-file-text',
+          icon: NODE_ICONS[tree.iconKindOf(item.node)],
           onSelect: () => go(item.id),
         })
       }
@@ -983,7 +984,7 @@ provide(TREE_ROW, {
         data-testid="tree-focus-current"
         @click="tabs.preview(`/notes/${focusNode.id}`)"
       >
-        <NodeIcon :icon="focusNode.icon" :kind="tree.kindOf(focusNode)" />
+        <NodeIcon :icon="focusNode.icon" :kind="tree.iconKindOf(focusNode)" />
         <span class="truncate">{{ focusNode.title }}</span>
       </button>
       <UTooltip text="Show all pages">

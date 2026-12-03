@@ -44,6 +44,15 @@ The web app and the CLI use the server's API through Hono's typed client
 ### Files (source of truth)
 
 - A page is `Title.md`; its child pages are in `Title/`; its attachments in `Title.assets/`.
+  A folder's own files are directly in it (`Title/report.pdf`: what Finder shows): the vault's
+  file methods (`addAttachment`, `renameAttachment`, `deleteAttachment`,
+  `transferAttachments`, the `/notes/:id/attachments…` API) take a note or a folder, and
+  `filesDirOf` says where its files are. A folder's files are those that are neither `.md`
+  (pages) nor hidden (`isFolderFileName`); they are never linked, and a folder keeps them as
+  one (no `.md` made). `folderToPage` moves them into the new note's `.assets/`, `pageToFolder`
+  the other way (`moveFiles`). `TreeNode.files` counts a folder's files, read from the disk on
+  each tree read (`withFiles`); the watcher's changes to a folder's files (`reconcile`) announce
+  the folder (`note`) and the tree.
 - A folder without a same-named page is a folder node: to the user, a page without content
   (`TreeNode.empty`; the web app shows a blank page with child pages as a folder, `kindOf`).
   When `X.md` appears next to a folder `X/`, the page takes the folder over (its contents
@@ -439,12 +448,19 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   an action acts on, the rows shown); the tree acts on them with `useTree.moveMany` /
   `moveManyToTrash` / `copyMany`, each one undo step. The side panel's Files
   (`SideAttachments`) selects its files with the same functions, by name.
+- A node's files are managed by `useFileList` (selection, menu, keys, rename, pasteboard,
+  clipboard links, delete, upload, drag), for the side panel's Files (`SideAttachments`, a list:
+  a click previews) and a folder's page (`FolderFiles`: icons or a list, sorted, a click
+  selects and a double click opens; its arrow keys read the grid's columns from the layout, only
+  on a key press). The note page shows `FolderFiles` for a folder on disk, instead of the editor
+  once it holds files; `useTree().iconKindOf` gives such a folder its own icon (`NODE_ICONS`).
 - Cut, copy and paste: `usePasteboard` (one shared instance, kept in `localStorage` so other
   windows see it): pages (`{ ids, cut }`) or a note's files (`{ noteId, names, cut }`). The tree
   pastes pages with `copyMany` or `moveMany` (where: `pasteTarget`). Files, pasted in the Files
   panel or on a tree row, or dropped on one (drag type `application/x-tandem-files`), go
   through `transferFiles`: `transferAttachments`, then `cards-changed` announced for a note
-  files were moved out of (its open page reads it again), then their links appended: by the
+  files were moved out of (its open page reads it again), then (into a note, not a folder)
+  their links appended: by the
   note's open page when it registered with `onAttach` (an append by the server would be the
   owner's, which an open page ignores), otherwise with `POST /notes/:id/append`. Files copied from the panel also go on the clipboard as HTML links to their
   `/files/…` addresses, so that a note's text can paste them. The rows cut show dimmed.

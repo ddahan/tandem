@@ -80,8 +80,17 @@ inside OneDrive so that it is backed up and synced.
   does a new folder (New folder, in Organization), empty until pages go in it. Writing in it makes it a page (its `.md` is created); erasing all
   of a page that has child pages makes it a folder again (its `.md` deleted, its text kept in
   history). A blank page without child pages stays a page (an empty `.md`). Opening a folder
-  shows "Write here to turn this folder into a note." and the list of its pages. Any plain
-  folder on disk is such a page.
+  shows "Write here to turn this folder into a note, or drop files to keep them in it.", the
+  list of its pages and its files (below). Any plain folder on disk is such a page.
+- **A folder holds files, as in Finder**: any file directly in a folder on disk (not a page's
+  `.md`, nothing hidden) is one of its files, whoever put it there (the app, Finder, an agent).
+  Added to a folder (dropped on its page or its row in the tree, pasted, picked with Add files),
+  a file stays in the folder: no note is made, nothing links it. A folder with files and no
+  pages has its own icon in the tree (a stack of files). Its page shows its files instead of
+  the editor (see Folders of files, in Organization); writing in a folder (an agent appending
+  to it) makes it a note, and its files become the note's attachments; erasing all of a page
+  that has child pages makes it a folder again, and its attachments the folder's files. A
+  Markdown file can't be one of a folder's files (in a folder it is a page).
 - **Attachments** of `Note.md` live in `Note.assets/`, next to it, and are referenced with
   relative paths (`![](Note.assets/diagram.png)`, `[report.pdf](Note.assets/report.pdf)`).
 - **Structured data lives in SQLite**: stable note ids, tags, creation and update dates, tree
@@ -250,9 +259,9 @@ inside OneDrive so that it is backed up and synced.
     files move: they leave their note, with their links and images.
   - **Dragged onto a page of the tree**, files (the one dragged, or the selection it's in) move
     to that note, as when cut and pasted there; ⌥ held copies them. A drop on their own note
-    does nothing.
+    does nothing. Into a folder, files are neither linked nor make a note (they are its files).
   - **Pasted in a note's text**, a file card, chip or image of another note (copied there with
-    the text, or from that note's Files, which puts its links on the clipboard) is copied into
+    the text, or from that note's Files or a folder's, which puts its links on the clipboard) is copied into
     this note's `.assets/` (moved, when it was cut), and what was pasted links to the note's own
     file: a note only links to its own files.
 - **Removing a file's last link** (its chip or image deleted from the note, by a key, an
@@ -334,6 +343,21 @@ inside OneDrive so that it is backed up and synced.
   inside" in a row's menu, or "New folder" in the tree's own (a right-click below the rows): an
   empty folder named "New folder", its name edited in place (selected: typing replaces it).
   It is a folder on disk until written in (as any folder). ⌘Z takes it back (to the trash).
+- **Folders of files** (see Storage: a folder holds files): a folder's page shows its files
+  below its pages, as Finder shows a folder: as icons (images and PDFs as thumbnails, other
+  files by kind; the name, size and date on hover) or as a list (name, date modified, size,
+  kind), its column titles sorting it (again: the other way round). Sorted by name, kind, date
+  modified or size (the Sort menu: ascending or descending; date and size start with the
+  newest and largest); the view and the order are remembered for every folder. Above them,
+  how many files and their size, Sort, the view, Paste (files on the pasteboard) and Add
+  files. A click selects a file (⌘-click, ⇧-click and ⌘A select several; a click beside them
+  lets go), a double click previews it (or opens it in a new tab, when the browser can't show
+  it); the arrows go from file to file as they are laid out (⇧ adds to the selection). Each
+  file has the menu, keys, renaming, cut, copy, paste, deleting and dragging of the side
+  panel's Files (in Editing); pasted, added or dropped files are selected. Files dropped from
+  the computer, or from a note's Files (moved; ⌥ copies), go in the folder. Empty, the folder
+  offers a place to drop them ("Drop files here, or click to add them") under its editor. A
+  folder has no Files in its side panel: its page shows them.
 - **Cut, copy, paste and duplicate** (as in Finder; see Pasteboard in Interaction patterns): ⌘X
   or ⌘C on a row (or the selection it's in), or Cut and Copy in its menu, put the pages on the
   pasteboard; ⌘V on a row (or Paste in its menu: "Paste page inside", "Move 2 pages here"…)
@@ -687,11 +711,14 @@ changes changes for all of them (and here).
 - **Renaming**: F2 on what is selected (a page in the tree, a file in the Files, a file card),
   or Rename in its menu; the name edited in place (selected, so that typing replaces it; a
   file's without its extension), Enter ends it, Esc leaves it as it was.
-- **Lists of things** (the pages' tree, a note's Files): rows selected as in Finder (⌘-click,
-  ⇧-click; Esc lets go), the selected ones tinted; an action on a selected row acts on all of
-  them, on another row on that row alone. Each row has a menu (⋯ on hover, or a right-click)
-  listing its actions with their keys, which work on a focused row.
-- **Pasteboard** (as Finder's): one thing at a time, pages or a note's files, copied (⌘C) or
+- **Lists of things** (the pages' tree, a note's Files, a folder's files): rows selected as in
+  Finder (⌘-click, ⇧-click; Esc lets go), the selected ones tinted; an action on a selected row
+  acts on all of them, on another row on that row alone (a right-click selects it). Each row has
+  a menu (⋯ on hover, or a right-click) listing its actions with their keys, which work on a
+  focused row. A short list beside a note (a note's Files) opens a file on a click; a folder's
+  page, which is about its files, selects it on a click and opens it on a double click, as
+  Finder does.
+- **Pasteboard** (as Finder's): one thing at a time, pages or files (of a note or a folder), copied (⌘C) or
   cut (⌘X) from a list (or files with a note's text); copying replaces what was there. ⌘V
   pastes it where it fits; a copy can be pasted again, a cut is done by its paste (it moves,
   and the pasteboard empties). What is cut shows dimmed until then; nothing moves before. A

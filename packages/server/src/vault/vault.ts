@@ -229,12 +229,19 @@ export class Vault {
   async tree(): Promise<TreeNode[]> {
     const rows = await this.allRows()
     const owners = ownersByDir(rows)
-    return rows.map((row) => toTreeNode(row, owners))
+    return Promise.all(rows.map((row) => this.withFiles(toTreeNode(row, owners))))
   }
 
   async getNode(id: string): Promise<TreeNode> {
     const row = await this.requireRow(id)
-    return toTreeNode(row, ownersByDir(await this.allRows()))
+    return this.withFiles(toTreeNode(row, ownersByDir(await this.allRows())))
+  }
+
+  /** A folder's node with how many files it holds (read from the disk: Finder may add some). */
+  private async withFiles(node: TreeNode): Promise<TreeNode> {
+    if (node.kind !== 'folder') return node
+    const entries = await readdir(this.abs(node.path), { withFileTypes: true }).catch(() => [])
+    return { ...node, files: entries.filter((e) => e.isFile() && isFolderFileName(e.name)).length }
   }
 
   async getNote(id: string): Promise<NoteDetail> {
@@ -243,11 +250,11 @@ export class Vault {
       // A folder is a page without content (typing in it makes it one: saveContent).
       if (row.kind === 'folder') {
         return {
-          node: toTreeNode(row, ownersByDir(await this.allRows())),
+          node: await this.withFiles(toTreeNode(row, ownersByDir(await this.allRows()))),
           content: '',
           hash: hashContent(''),
           tags: await this.tagsOf(row.id),
-          attachments: [],
+          attachments: await this.listAttachments(row),
           lastAuthor: row.lastAuthor,
         }
       }
@@ -524,7 +531,7 @@ export class Vault {
 
   async attachments(id: string): Promise<Attachment[]> {
     const row = await this.requireRow(id)
-    return row.kind === 'folder' ? [] : this.listAttachments(row)
+    return this.listAttachments(row)
   }
 
   async trashList(): Promise<TrashItem[]> {
@@ -1551,9 +1558,10 @@ export class Vault {
 
   async addAttachment(id: string, fileName: string, data: Uint8Array): Promise<Attachment> {
     return this.lock.run(async () => {
-      // A folder becomes a page: its attachments live next to its file.
-      const row = await this.writablePage(id, EXTERNAL)
-      const dir = assetsDirOf(row.path)
+      // A folder keeps the file itself, as in Finder (it stays a folder: no empty note made).
+      const found = await this.requireRow(id)
+      const row = found.kind === 'folder' ? found : await this.freshPage(id)
+      const dir = filesDirOf(row)
       await mkdir(this.abs(dir), { recursive: true })
       const dot = fileName.lastIndexOf('.')
       const base = sanitizeTitle(dot > 0 ? fileName.slice(0, dot) : fileName)
@@ -1564,13 +1572,15 @@ export class Vault {
               .replace(/[^a-zA-Z0-9]/g, '')
               .toLowerCase()}`
           : ''
+      if (row.kind === 'folder') checkFolderFileName(`${base}${extension}`)
       const existing = new Set((await readdir(this.abs(dir))).map((n) => n.toLowerCase()))
       const name = uniqueName(base, extension === '.' ? '' : extension, existing)
       await atomicWrite(this.abs(joinPath(dir, name)), data)
-      await this.indexPage(row)
+      if (row.kind === 'page') await this.indexPage(row)
+      else this.attachmentsChanged(row, EXTERNAL)
       this.dirty = true
       const info = await stat(this.abs(joinPath(dir, name)))
-      return toAttachment(row.path, name, info.size, info.mtimeMs)
+      return toAttachment(row, name, info.size, info.mtimeMs)
     })
   }
 
@@ -1581,15 +1591,17 @@ export class Vault {
   async deleteAttachment(id: string, name: string, author: string): Promise<{ deleted: string }> {
     return this.lock.run(async () => {
       const row = await this.requireRow(id)
-      checkAttachmentName(name)
-      const dir = assetsDirOf(row.path)
+      checkAttachmentName(name, row)
+      const dir = filesDirOf(row)
       const path = joinPath(dir, name)
-      const info = row.kind === 'page' ? await stat(this.abs(path)).catch(() => null) : null
+      const info = await stat(this.abs(path)).catch(() => null)
       if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`)
       await rm(this.abs(path))
-      // An emptied folder goes too: a note without attachments has none.
-      if (!(await readdir(this.abs(dir))).length) await rm(this.abs(dir), { recursive: true })
-      await this.indexPage(row)
+      if (row.kind === 'page') {
+        // An emptied `.assets/` goes too: a note without attachments has none.
+        if (!(await readdir(this.abs(dir))).length) await rm(this.abs(dir), { recursive: true })
+        await this.indexPage(row)
+      }
       this.attachmentsChanged(row, author)
       return { deleted: path }
     })
@@ -1608,26 +1620,28 @@ export class Vault {
   ): Promise<Attachment> {
     return this.lock.run(async () => {
       const row = await this.requireRow(id)
-      checkAttachmentName(name)
+      checkAttachmentName(name, row)
       const next = sanitizeFileName(newName)
-      const dir = assetsDirOf(row.path)
-      const info =
-        row.kind === 'page' ? await stat(this.abs(joinPath(dir, name))).catch(() => null) : null
+      if (row.kind === 'folder') checkFolderFileName(next)
+      const dir = filesDirOf(row)
+      const info = await stat(this.abs(joinPath(dir, name))).catch(() => null)
       if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${row.path}`)
       if (next !== name) {
         const caseOnly = next.toLowerCase() === name.toLowerCase()
         const taken = new Set((await readdir(this.abs(dir))).map((n) => n.toLowerCase()))
         if (!caseOnly && taken.has(next.toLowerCase()))
-          throw new ConflictError(`"${next}" already exists in this note`)
+          throw new ConflictError(
+            `"${next}" already exists in this ${row.kind === 'page' ? 'note' : 'folder'}`,
+          )
         const temporary = `.${nanoid(6)}.tandem-tmp`
         // Case-insensitive file systems (macOS) need two steps for a case-only rename.
         await rename(this.abs(joinPath(dir, name)), this.abs(joinPath(dir, temporary)))
         await rename(this.abs(joinPath(dir, temporary)), this.abs(joinPath(dir, next)))
       }
-      await this.indexPage(row)
+      if (row.kind === 'page') await this.indexPage(row)
       this.attachmentsChanged(row, author)
       const after = await stat(this.abs(joinPath(dir, next)))
-      return toAttachment(row.path, next, after.size, after.mtimeMs)
+      return toAttachment(row, next, after.size, after.mtimeMs)
     })
   }
 
@@ -1644,21 +1658,23 @@ export class Vault {
   ): Promise<Attachment[]> {
     return this.lock.run(async () => {
       const from = await this.requireRow(input.fromId)
-      for (const name of input.names) checkAttachmentName(name)
+      for (const name of input.names) checkAttachmentName(name, from)
       if (input.move && toId === input.fromId) {
         const all = await this.listAttachments(from)
         return input.names.flatMap((name) => all.filter((a) => a.name === name))
       }
-      const fromDir = assetsDirOf(from.path)
-      // A folder becomes a page: its attachments live next to its file.
-      const to = await this.writablePage(toId, EXTERNAL)
-      const toDir = assetsDirOf(to.path)
+      const fromDir = filesDirOf(from)
+      // A folder keeps them itself, as in Finder (it stays a folder).
+      const found = await this.requireRow(toId)
+      const to = found.kind === 'folder' ? found : await this.freshPage(toId)
+      if (to.kind === 'folder') for (const name of input.names) checkFolderFileName(name)
+      const toDir = filesDirOf(to)
       await mkdir(this.abs(toDir), { recursive: true })
       const result: Attachment[] = []
       const moved: Attachment[] = []
       for (const name of input.names) {
         const source = joinPath(fromDir, name)
-        const info = from.kind === 'page' ? await stat(this.abs(source)).catch(() => null) : null
+        const info = await stat(this.abs(source)).catch(() => null)
         if (!info?.isFile()) throw new NotFoundError(`No attachment ${name} in ${from.path}`)
         const dot = name.lastIndexOf('.')
         const base = dot > 0 ? name.slice(0, dot) : name
@@ -1668,14 +1684,16 @@ export class Vault {
         const target = this.abs(joinPath(toDir, next))
         if (input.move) {
           await rename(this.abs(source), target)
-          moved.push(toAttachment(from.path, name, info.size, info.mtimeMs))
+          moved.push(toAttachment(from, name, info.size, info.mtimeMs))
         } else await copyFile(this.abs(source), target)
         const after = await stat(target)
-        result.push(toAttachment(to.path, next, after.size, after.mtimeMs))
+        result.push(toAttachment(to, next, after.size, after.mtimeMs))
       }
-      await this.indexPage(await this.requireRow(to.id))
+      if (to.kind === 'page') await this.indexPage(await this.requireRow(to.id))
       this.attachmentsChanged(await this.requireRow(to.id), author)
-      if (moved.length) {
+      // Out of a folder: nothing links to them there.
+      if (moved.length && from.kind === 'folder') this.attachmentsChanged(from, author)
+      else if (moved.length) {
         if (!(await readdir(this.abs(fromDir))).length)
           await rm(this.abs(fromDir), { recursive: true })
         const page = await this.freshPage(from.id)
@@ -1697,6 +1715,8 @@ export class Vault {
    * again), and its side panel's Files follows.
    */
   private attachmentsChanged(row: NodeRow, author: string): void {
+    // A folder's files show in the tree (its icon).
+    if (row.kind === 'folder') this.changed({ type: 'tree' })
     this.changed({
       type: 'note',
       id: row.id,
@@ -1784,15 +1804,25 @@ export class Vault {
   async reconcile(changedPaths: string[] = []): Promise<void> {
     return this.lock.run(async () => {
       await this.reconcileInternal()
+      const folders = new Set<string>()
       for (const path of changedPaths) {
         const index = path.indexOf('.assets')
-        if (index === -1) continue
+        if (index === -1) {
+          // A folder's file, added, changed or removed (in Finder): its page and the tree show it.
+          const name = path.split('/').pop() ?? ''
+          if (isFolderFileName(name)) folders.add(dirnameOf(path))
+          continue
+        }
         const row = await this.db
           .select()
           .from(nodes)
           .where(eq(nodes.path, `${path.slice(0, index)}.md`))
           .get()
         if (row) await this.indexPage(row as NodeRow)
+      }
+      for (const dir of folders) {
+        const row = dir ? await this.rowByPath(dir) : undefined
+        if (row?.kind === 'folder') this.attachmentsChanged(row as NodeRow, EXTERNAL)
       }
     })
   }
@@ -1916,10 +1946,18 @@ export class Vault {
     return this.saveInternal(row, content, author, { write: true })
   }
 
-  /** Typing in a folder: its `.md` is created (empty), same node (id, icon, place, history). */
-  private async folderToPage(row: NodeRow, author: string): Promise<NodeRow> {
+  /**
+   * Typing in a folder: its `.md` is created (empty), same node (id, icon, place, history). Its
+   * files become the note's attachments (a note's files are in its `.assets/`).
+   */
+  private async folderToPage(
+    row: NodeRow,
+    author: string,
+    moved: [string, string][] = [],
+  ): Promise<NodeRow> {
     const path = `${row.path}.md`
     await atomicWrite(this.abs(path), '')
+    moved.push(...(await this.moveFiles(row.path, assetsDirOf(path), isFolderFileName)))
     const info = await statFile(this.abs(path))
     const now = this.now()
     await this.db
@@ -1949,6 +1987,10 @@ export class Vault {
   private async pageToFolder(row: NodeRow, author: string): Promise<NodeRow> {
     if (row.pendingSnapshot) await this.snapshot(row)
     await rm(this.abs(row.path), { force: true })
+    // Its attachments become the folder's files (a Markdown one, which would be a page, stays).
+    const assets = assetsDirOf(row.path)
+    await this.moveFiles(assets, childrenDirOf(row.path), isFolderFileName)
+    await removeIfEmpty(this.abs(assets))
     const now = this.now()
     await this.db
       .update(nodes)
@@ -2217,19 +2259,48 @@ export class Vault {
   }
 
   private async listAttachments(row: NodeRow): Promise<Attachment[]> {
-    const dir = this.abs(assetsDirOf(row.path))
+    const dir = this.abs(filesDirOf(row))
+    const keep = row.kind === 'folder' ? isFolderFileName : (name: string) => !isIgnoredName(name)
     let names: string[]
     try {
-      names = (await readdir(dir)).filter((name) => !isIgnoredName(name))
+      names = (await readdir(dir)).filter(keep)
     } catch {
       return []
     }
     const result: Attachment[] = []
     for (const name of names.toSorted((a, b) => a.localeCompare(b))) {
       const info = await stat(join(dir, name)).catch(() => null)
-      if (info?.isFile()) result.push(toAttachment(row.path, name, info.size, info.mtimeMs))
+      if (info?.isFile()) result.push(toAttachment(row, name, info.size, info.mtimeMs))
     }
     return result
+  }
+
+  /**
+   * Moves the files of `fromDir` (those `keep` accepts) into `toDir`, under names free there:
+   * a folder's files becoming a note's attachments, or the other way. Returns [old, new] names.
+   */
+  private async moveFiles(
+    fromDir: string,
+    toDir: string,
+    keep: (name: string) => boolean,
+  ): Promise<[string, string][]> {
+    const entries = await readdir(this.abs(fromDir), { withFileTypes: true }).catch(() => [])
+    const files = entries.filter((e) => e.isFile() && keep(e.name)).map((e) => e.name)
+    const moved: [string, string][] = []
+    if (!files.length) return moved
+    await mkdir(this.abs(toDir), { recursive: true })
+    for (const name of files) {
+      const taken = new Set((await readdir(this.abs(toDir))).map((n) => n.toLowerCase()))
+      const dot = name.lastIndexOf('.')
+      const next = uniqueName(
+        dot > 0 ? name.slice(0, dot) : name,
+        dot > 0 ? name.slice(dot) : '',
+        taken,
+      )
+      await rename(this.abs(joinPath(fromDir, name)), this.abs(joinPath(toDir, next)))
+      moved.push([name, next])
+    }
+    return moved
   }
 
   /**
@@ -2354,6 +2425,15 @@ export class Vault {
     let row: NodeRow
     if (source.kind === 'folder') {
       await mkdir(this.abs(path), { recursive: true })
+      // Its own files (its pages are copied one by one).
+      const entries = await readdir(this.abs(source.path), { withFileTypes: true }).catch(() => [])
+      for (const entry of entries) {
+        if (entry.isFile() && isFolderFileName(entry.name))
+          await copyFile(
+            this.abs(joinPath(source.path, entry.name)),
+            this.abs(joinPath(path, entry.name)),
+          )
+      }
       row = await this.insertFolder(path, now, newId)
     } else {
       const fresh = await this.freshPage(id)
@@ -2612,11 +2692,33 @@ function searchResult(
   }
 }
 
-function toAttachment(pagePath: string, name: string, size: number, modified: number): Attachment {
+/** Where a node's files are: a note's `.assets/`, or a folder itself (as in Finder). */
+function filesDirOf(row: { kind: string; path: string }): string {
+  return row.kind === 'folder' ? row.path : assetsDirOf(row.path)
+}
+
+/** A folder's file: neither a page (`.md`) nor hidden. */
+function isFolderFileName(name: string): boolean {
+  return !isIgnoredName(name) && !name.toLowerCase().endsWith('.md')
+}
+
+/** A Markdown file in a folder is a page: refused as one of its files. */
+function checkFolderFileName(name: string): void {
+  if (name.toLowerCase().endsWith('.md'))
+    throw new ValidationError(`A Markdown file in a folder is a page: ${name}`)
+}
+
+function toAttachment(
+  row: { kind: string; path: string },
+  name: string,
+  size: number,
+  modified: number,
+): Attachment {
+  const dir = row.kind === 'folder' ? titleFromPath(row.path) : `${titleFromPath(row.path)}.assets`
   return {
     name,
-    markdownPath: encodeMarkdownPath(`${titleFromPath(pagePath)}.assets/${name}`),
-    path: joinPath(assetsDirOf(pagePath), name),
+    markdownPath: encodeMarkdownPath(`${dir}/${name}`),
+    path: joinPath(filesDirOf(row), name),
     size,
     modified: Math.floor(modified),
     isImage: isImageFile(name),
@@ -2642,11 +2744,13 @@ export function copyName(name: string): string {
   return / copy(?: \d+)?$/.test(name) ? name.replace(/ \d+$/, '') : sanitizeTitle(`${name} copy`)
 }
 
-/** A name for a file of a note's `.assets/` folder: no path, nothing hidden. */
-function checkAttachmentName(name: string): void {
+/** A name for a file of a note's `.assets/` folder (or a folder's): no path, nothing hidden. */
+function checkAttachmentName(name: string, row?: { kind: string }): void {
   if (name.includes('/') || name.includes('\\') || name === '..' || isIgnoredName(name)) {
     throw new ValidationError(`Not an attachment name: ${name}`)
   }
+  // A folder's Markdown files are its pages.
+  if (row?.kind === 'folder') checkFolderFileName(name)
 }
 
 /** A file name typed by someone: as a title (no `/`, `:`…), its extension kept. */

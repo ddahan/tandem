@@ -3,7 +3,8 @@
 // Bookmarks (when on), Databases and Page links, each with its sub-pages' too. Their display,
 // Tree or Flat, is one switch at the top (remembered), there only when a sub-page holds
 // something; each page's own list (SideAttachments, SideBookmarks, SideDatabases,
-// SideBacklinks) reports how many it holds, for its section's count and empty line.
+// SideBacklinks) reports how many it holds, for its section's count and empty line. A folder
+// has no Files section: its page shows its files (FolderFiles).
 import type { Attachment, SubtreeItems } from '@tandem/shared'
 import { useLocalStorage } from '@vueuse/core'
 import type { SubtreeKind } from './SideSubtree.vue'
@@ -48,6 +49,8 @@ const below = computed(() =>
 const own = reactive<Partial<Record<SubtreeKind, number>>>({})
 
 const attachments = useTemplateRef('attachments')
+const tree = useTree()
+const folder = computed(() => tree.byId.value.get(props.noteId)?.kind === 'folder')
 </script>
 
 <template>
@@ -74,6 +77,7 @@ const attachments = useTemplateRef('attachments')
     </div>
 
     <SideSubtree
+      v-if="!folder"
       kind="files"
       :items="items"
       :display="display"

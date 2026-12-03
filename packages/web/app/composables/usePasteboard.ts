@@ -5,10 +5,10 @@
 // empties the pasteboard; until then nothing moves, and what was cut shows dimmed. Kept in the
 // browser's storage, so another window of the app pastes it too.
 //
-// Files go from note to note through `transferFiles` (a paste, or a drop on a page of the tree),
-// which links them at the end of the note that takes them: through the note's page when it is
-// open in this window (`onAttach`: its editor adds them, as it does picked files), on the server
-// otherwise.
+// Files go from note to note (or folder) through `transferFiles` (a paste, or a drop on a page of
+// the tree), which links them at the end of the note that takes them: through the note's page
+// when it is open in this window (`onAttach`: its editor adds them, as it does picked files), on
+// the server otherwise. A folder keeps files as Finder does: nothing links them.
 import { attachmentMarkdown, type Attachment } from '@tandem/shared'
 import { createSharedComposable, StorageSerializers, useLocalStorage } from '@vueuse/core'
 import { announce } from '~/composables/useServerEvents'
@@ -24,6 +24,7 @@ export const usePasteboard = createSharedComposable(() => {
   const content = useLocalStorage<PasteboardContent | null>('tandem-pasteboard', null, {
     serializer: StorageSerializers.object,
   })
+  const tree = useTree()
 
   /** The pages cut, waiting for their paste (dimmed in the tree). */
   const cutPages = computed(
@@ -68,6 +69,7 @@ export const usePasteboard = createSharedComposable(() => {
       }),
     )
     if (move && fromId !== toId) announce({ type: 'cards-changed', id: fromId })
+    if (tree.byId.value.get(toId)?.kind === 'folder') return files
     const markdown = files.map(attachmentMarkdown).join('\n\n')
     const attach = attachers.get(toId)
     if (attach) attach(markdown)
@@ -79,7 +81,7 @@ export const usePasteboard = createSharedComposable(() => {
     return files
   }
 
-  /** Pastes the files on the pasteboard into note `toId`; a cut is done (the pasteboard empties). */
+  /** Pastes the files on the pasteboard into note (or folder) `toId`; a cut is done (the pasteboard empties). */
   async function pasteFiles(toId: string): Promise<Attachment[]> {
     const files = content.value
     if (files?.kind !== 'files') return []

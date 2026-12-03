@@ -112,7 +112,7 @@ watch(
 const placeholder = {
   placeholder: () =>
     isFolder.value
-      ? 'Write here to turn this folder into a note.'
+      ? 'Write here to turn this folder into a note, or drop files to keep them in it.'
       : 'Type / for commands, [[ to link a note…',
   mode: 'firstLine' as const,
 }
@@ -388,11 +388,14 @@ async function uploadFiles(editor: CoreEditor, files: File[], pos: number | null
   const asCards = !inText || $at.parentOffset === $at.parent.content.size
   const insertAt = inText && asCards ? $at.after() : at
   const content = []
+  // A folder on disk keeps files as Finder does, unlinked: its page then shows them (FolderFiles).
+  const folder = tree.byId.value.get(props.noteId)?.kind === 'folder'
   try {
     for (const file of files) {
       const attachment = await unwrap(
         api.notes[':id'].attachments.$post({ param: { id: props.noteId }, form: { file } }),
       )
+      if (folder) continue
       const src = `${filesPrefix(props.notePath)}${attachment.markdownPath}`
       // A file deleted earlier may come back under its name: this one is new, it stays.
       markFiles(editor, { restored: [attachment.name] })
@@ -406,7 +409,7 @@ async function uploadFiles(editor: CoreEditor, files: File[], pos: number | null
       else content.push(link, { type: 'text', text: ' ' })
     }
     void loadFiles()
-    editor.chain().focus().insertContentAt(insertAt, content).run()
+    if (!folder) editor.chain().focus().insertContentAt(insertAt, content).run()
   } catch (error) {
     showError(error, 'Upload failed')
   } finally {
@@ -518,8 +521,10 @@ function followPastedFiles(editor: Editor) {
     if (transaction.getMeta('uiEvent') !== 'paste' && transaction.getMeta('uiEvent') !== 'drop')
       return
     const prefix = ownAssetsPrefix()
-    const before = foreignFiles(transaction.before, prefix)
-    const pasted = [...foreignFiles(transaction.doc, prefix)].filter((href) => !before.has(href))
+    const before = foreignFiles(transaction.before, prefix, isFileOfNode)
+    const pasted = [...foreignFiles(transaction.doc, prefix, isFileOfNode)].filter(
+      (href) => !before.has(href),
+    )
     if (pasted.length) void bringFiles(editor, pasted)
     else if (pasteboard.content.value?.kind === 'files' && pasteboard.content.value.cut) {
       // Cut and pasted back in its own note: done.
@@ -534,12 +539,22 @@ function followPastedFiles(editor: Editor) {
   }
 }
 
-/** The note an attachment's editor address belongs to (`/files/<dir>/<Title>.assets/<name>`). */
+/** Whether an editor address is a file of a note or folder of the tree. */
+const isFileOfNode = (href: string) => !!noteOfFile(href)
+
+/**
+ * The note or folder a file's editor address belongs to: a note's attachment
+ * (`/files/<dir>/<Title>.assets/<name>`) or a folder's own file (`/files/<dir>/<Folder>/<name>`).
+ */
 function noteOfFile(href: string): TreeNode | undefined {
+  if (!href.startsWith('/files/')) return undefined
   const path = decodeMarkdownPath(href.slice('/files/'.length))
-  const assets = path.slice(0, path.lastIndexOf('/'))
-  const notePath = assets.replace(/\.assets$/, '.md')
-  return tree.nodes.value.find((node) => node.path === notePath)
+  const dir = path.slice(0, path.lastIndexOf('/'))
+  if (dir.endsWith('.assets')) {
+    const notePath = dir.replace(/\.assets$/, '.md')
+    return tree.nodes.value.find((node) => node.path === notePath)
+  }
+  return tree.nodes.value.find((node) => node.kind === 'folder' && node.path === dir)
 }
 
 /** Copies (or moves, cut) other notes' files pasted here, and points their links to the copies. */

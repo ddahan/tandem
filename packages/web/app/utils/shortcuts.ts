@@ -233,10 +233,15 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     id: 'files',
     title: 'Files',
-    description: 'On a file focused in the side panel’s Files (click it, or Tab to it).',
+    description:
+      'On a file focused in the side panel’s Files, or on a folder’s page (click it, or Tab to it).',
     icon: 'i-lucide-paperclip',
     shortcuts: [
-      { keys: [['arrowup'], ['arrowdown']], label: 'Previous or next file' },
+      {
+        keys: [['arrowup'], ['arrowdown']],
+        label: 'Previous or next file',
+        description: 'On a folder’s page, ← → too, as laid out; with ⇧, added to the selection.',
+      },
       { keys: [['space']], label: 'Preview', description: 'Full screen, as Quick Look.' },
       {
         keys: [['F2']],

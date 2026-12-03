@@ -496,7 +496,7 @@ export function createMcpServer(vault: Vault, author: string): McpServer {
     {
       title: 'Attach a file',
       description:
-        "Stores a file (base64) in the note's attachments folder and returns the Markdown to reference it. Set insert to append that Markdown to the note.",
+        "Stores a file (base64) in the note's attachments folder and returns the Markdown to reference it. Set insert to append that Markdown to the note. A folder keeps the file itself, as Finder does (no note is made, insert is ignored).",
       inputSchema: {
         note: ref,
         fileName: z.string(),
@@ -515,7 +515,8 @@ export function createMcpServer(vault: Vault, author: string): McpServer {
         const markdown = attachment.isImage
           ? `![${attachment.name}](${attachment.markdownPath})`
           : `[${attachment.name}](${attachment.markdownPath})`
-        if (insert) await vault.appendContent(node.id, markdown, author)
+        // A folder keeps it unlinked: appending would make it a note and move the file.
+        if (insert && node.kind !== 'folder') await vault.appendContent(node.id, markdown, author)
         return text(markdown)
       }),
   )

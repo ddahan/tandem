@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The icon of a page or folder: its custom emoji or image, or the default Lucide icon.
-import type { NodeIcon, NodeKind } from '@tandem/shared'
+import type { NodeIcon } from '@tandem/shared'
+import { NODE_ICONS, type IconKind } from '~/composables/useTree'
 
 const props = withDefaults(
-  defineProps<{ icon: NodeIcon | null; kind: NodeKind; size?: 'sm' | 'md' | 'title' }>(),
+  defineProps<{ icon: NodeIcon | null; kind: IconKind; size?: 'sm' | 'md' | 'title' }>(),
   {
     size: 'sm',
   },
@@ -34,11 +35,6 @@ const sizes = computed(() => SIZES[props.size])
       class="size-full rounded-[20%] object-cover"
       draggable="false"
     />
-    <UIcon
-      v-else
-      :name="kind === 'folder' ? 'i-lucide-folder' : 'i-lucide-file-text'"
-      class="text-dimmed"
-      :class="sizes.icon"
-    />
+    <UIcon v-else :name="NODE_ICONS[kind]" class="text-dimmed" :class="sizes.icon" />
   </span>
 </template>

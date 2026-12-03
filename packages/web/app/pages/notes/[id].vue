@@ -483,6 +483,10 @@ const iconPickerOpen = ref(false)
 // A page without content but with child pages shows as a folder: they are listed under it.
 const isFolder = computed(() => !!node.value && tree.kindOf(node.value) === 'folder')
 const subPages = computed(() => (isFolder.value ? (tree.childrenOf.value.get(id.value) ?? []) : []))
+// A folder on disk shows its own files, as Finder does (FolderFiles); holding some, it shows
+// them instead of the editor (writing in it would make it a note).
+const diskFolder = computed(() => node.value?.kind === 'folder')
+const folderOfFiles = computed(() => diskFolder.value && !!node.value?.files)
 
 // The pages it is in, above its title (the tab says which page this is): none at the top.
 const breadcrumb = computed<BreadcrumbItem[]>(() =>
@@ -723,7 +727,7 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
           }"
         >
           <template #item-leading="{ item }">
-            <NodeIcon :icon="item.node.icon" :kind="tree.kindOf(item.node)" />
+            <NodeIcon :icon="item.node.icon" :kind="tree.iconKindOf(item.node)" />
           </template>
         </UBreadcrumb>
 
@@ -783,7 +787,7 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
               class="-ms-[0.1em] shrink-0 rounded-lg p-[0.05em] transition-colors hover:bg-elevated"
               aria-label="Change icon"
             >
-              <NodeIcon :icon="node.icon" :kind="tree.kindOf(node)" size="title" />
+              <NodeIcon :icon="node.icon" :kind="tree.iconKindOf(node)" size="title" />
             </button>
             <template #content>
               <LazyIconPicker
@@ -861,19 +865,21 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
           </template>
         </UAlert>
 
-        <NoteEditor
-          v-if="mode === 'edit'"
-          ref="editor"
-          :key="editorKey"
-          :read-only="lossBlocks"
-          :content="editorContent"
-          :note-id="id"
-          :note-path="notePath"
-          @change="onEditorChange"
-          @headings="outline.headings = $event"
-          @active-heading="outline.active = $event"
-          @escape="panelOver = false"
-        />
+        <template v-if="mode === 'edit'">
+          <NoteEditor
+            v-if="!folderOfFiles"
+            ref="editor"
+            :key="editorKey"
+            :read-only="lossBlocks"
+            :content="editorContent"
+            :note-id="id"
+            :note-path="notePath"
+            @change="onEditorChange"
+            @headings="outline.headings = $event"
+            @active-heading="outline.active = $event"
+            @escape="panelOver = false"
+          />
+        </template>
 
         <div v-else-if="mode === 'source'">
           <UAlert
@@ -950,12 +956,19 @@ const created = computed(() => (node.value ? formatDateTime(node.value.createdAt
                 :to="`/notes/${child.id}`"
                 class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-default transition-colors hover:bg-elevated/60"
               >
-                <NodeIcon :icon="child.icon" :kind="tree.kindOf(child)" />
+                <NodeIcon :icon="child.icon" :kind="tree.iconKindOf(child)" />
                 <span class="min-w-0 flex-1 truncate">{{ child.title }}</span>
               </NuxtLink>
             </li>
           </ul>
         </nav>
+
+        <FolderFiles
+          v-if="mode === 'edit' && diskFolder && node"
+          :folder-id="id"
+          :folder-path="node.path"
+          :title="node.title"
+        />
       </div>
     </template>
   </UDashboardPanel>

@@ -107,7 +107,7 @@ describe('API', () => {
       param: { id: folder.id },
       json: { fromId: page.id, names: ['b.txt'], move: true },
     })
-    expect(await moved.json()).toMatchObject([{ path: 'Box.assets/b.txt' }])
+    expect(await moved.json()).toMatchObject([{ path: 'Box/b.txt' }])
     const missing = await client.notes[':id'].attachments.transfer.$post({
       param: { id: folder.id },
       json: { fromId: page.id, names: ['b.txt'] },
