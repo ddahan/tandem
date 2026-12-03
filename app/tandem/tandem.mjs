@@ -61129,6 +61129,7 @@ var Vault = class {
   async getNote(id) {
     return this.lock.run(async () => {
       let row = await this.requireRow(id);
+      if (row.kind === "page") row = await this.foldFilesPage(row) ?? row;
       if (row.kind === "folder") {
         return {
           node: await this.withFiles(toTreeNode(row, ownersByDir(await this.allRows()))),
@@ -62506,6 +62507,33 @@ ${rest2}` : `${block}
   async writablePage(id, author) {
     const row = await this.requireRow(id);
     return row.kind === "folder" ? this.folderToPage(row, author) : this.freshPage(id);
+  }
+  /**
+   * Pages with no text holding files (made by dropping files on a folder before folders held
+   * them, or emptied since): folders of files, as Finder shows them. At start-up; how many.
+   */
+  async foldFilesPages() {
+    return this.lock.run(async () => {
+      let count2 = 0;
+      for (const meta3 of await this.allRows()) {
+        if (meta3.kind !== "page" || !meta3.empty) continue;
+        if (await this.foldFilesPage(await this.requireRow(meta3.id))) count2++;
+      }
+      return count2;
+    });
+  }
+  /**
+   * A page with no text (on disk too) holding files: made a folder (its `.md` deleted, its files
+   * the folder's, the same node: id, icon, tags, history), as `pageToFolder` does. Not a day's
+   * note (the calendar's). Null when it isn't one.
+   */
+  async foldFilesPage(row) {
+    if (row.kind !== "page" || calendarDateOf(row.path)) return null;
+    const content = await readFile5(this.abs(row.path), "utf8").catch(() => null);
+    if (content === null || !isBlank(content) || !isBlank(row.content ?? "")) return null;
+    const files = await this.listAttachments(row);
+    if (!files.some((file2) => isFolderFileName(file2.name))) return null;
+    return this.pageToFolder(row, EXTERNAL);
   }
   /** Whether a page or folder has nodes under it. */
   async hasChildren(row) {
@@ -65100,6 +65128,8 @@ async function startServer(options) {
   const vault = new Vault({ dataDir, database, sessionIdleMs, fetch: globalThis.fetch });
   console.log(`Data folder: ${dataDir}`);
   await vault.reconcile();
+  const folded = await vault.foldFilesPages();
+  if (folded) console.log(`Files: ${folded} pages without text are now folders of their files`);
   await vault.reindexAll();
   const converted = await vault.convertLegacyBookmarks();
   if (converted) {
