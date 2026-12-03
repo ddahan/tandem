@@ -189,3 +189,66 @@ test('a file card pasted from another note is copied into this one', async ({ pa
   // A copy: the other note keeps its file.
   expect(await files(page, from.id)).toEqual(['d.txt'])
 })
+
+test('files: pasted on a page of the tree, or dragged onto one', async ({ page }) => {
+  const from = await createNote(
+    page.request,
+    'Fm drag from',
+    '[e.txt](Fm%20drag%20from.assets/e.txt) [f.txt](Fm%20drag%20from.assets/f.txt)',
+  )
+  const to = await createNote(page.request, 'Fm drag to', 'There.')
+  const open = await createNote(page.request, 'Fm drag open', 'Open.')
+  await attach(page, from.id, 'e.txt', 'E')
+  await attach(page, from.id, 'f.txt', 'F')
+  await openNote(page, from.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  const panel = page.getByTestId('side-files')
+  const file = (name: string) => panel.locator(`[data-name="${name}"]`)
+  const row = (title: string) => page.getByTestId(`tree-${title}`)
+
+  // Copied, then pasted on a page of the tree: a copy there, linked at its end.
+  await file('e.txt').getByRole('link').focus()
+  await page.keyboard.press('ControlOrMeta+c')
+  await row('Fm drag to').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Paste file into “Fm drag to”' }).click()
+  await expect.poll(() => files(page, to.id)).toEqual(['e.txt'])
+  await expect
+    .poll(() => noteContent(page.request, to.id))
+    .toBe('There.\n\n[e.txt](Fm%20drag%20to.assets/e.txt)\n')
+  expect(await files(page, from.id)).toEqual(['e.txt', 'f.txt'])
+
+  // Dragged onto a page: moved there, its link leaving this note.
+  await file('f.txt').dragTo(row('Fm drag to'))
+  await expect.poll(() => files(page, to.id)).toEqual(['e.txt', 'f.txt'])
+  await expect.poll(() => files(page, from.id)).toEqual(['e.txt'])
+  await expect.poll(() => noteContent(page.request, from.id)).not.toContain('f.txt')
+  await expect(file('f.txt')).toHaveCount(0)
+
+  // Onto the note open: its editor adds the link, as it does picked files.
+  await openNote(page, open.id)
+  await page.getByRole('tab', { name: 'Items' }).click()
+  await page.evaluate(
+    ({ fromId }) => {
+      const data = new DataTransfer()
+      data.setData(
+        'application/x-tandem-files',
+        JSON.stringify({ noteId: fromId, names: ['e.txt'] }),
+      )
+      const target = document.querySelector('[data-testid="tree-Fm drag open"]')!
+      target.dispatchEvent(
+        new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }),
+      )
+      target.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+      )
+    },
+    { fromId: from.id },
+  )
+  await expect(page.locator('.ProseMirror')).toContainText('e.txt')
+  await expect(file('e.txt')).toBeVisible()
+  await waitSaved(page)
+  await expect
+    .poll(() => noteContent(page.request, open.id))
+    .toContain('[e.txt](Fm%20drag%20open.assets/e.txt)')
+  expect(await files(page, from.id)).toEqual([])
+})

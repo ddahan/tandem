@@ -5,16 +5,16 @@
 // ⇧-click, ⌘A: utils/tree-selection), rename one in place (F2), cut, copy and paste them between
 // notes (usePasteboard: pasted files are added at the end of the note), download, and delete them
 // (for good, their links and images leaving the note: the note page takes them out, on
-// `deleted`; a rename's links follow, on `renamed`). Each row has a menu (⋯ or a right-click).
+// `deleted`; a rename's links follow, on `renamed`), or drag them onto a page of the tree. Each row has a menu (⋯ or a right-click).
 // Reports how many.
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { formatSize, type Attachment } from '@tandem/shared'
-import { announce } from '~/composables/useServerEvents'
+import { attachmentMarkdown, formatSize, type Attachment } from '@tandem/shared'
 import { fileIconSvg } from '~/utils/file-icons'
 import { previewKindOf } from '~/utils/file-preview'
 import { filesPrefix } from '~/utils/markdown-paths'
 import { keepMovedFocus } from '~/utils/menu-focus'
 import { clickRow, emptySelection } from '~/utils/tree-selection'
+import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
 
 const props = defineProps<{ noteId: string; notePath: string }>()
 const emit = defineEmits<{
@@ -49,8 +49,6 @@ useServerEvents((event) => {
 
 const url = (attachment: Attachment) =>
   `/files/${attachment.path.split('/').map(encodeURIComponent).join('/')}`
-const markdownOf = (a: Attachment) =>
-  a.isImage ? `![${a.name}](${a.markdownPath})` : `[${a.name}](${a.markdownPath})`
 
 // --- Selecting ---------------------------------------------------------------------------------
 
@@ -98,6 +96,14 @@ function download(files: Attachment[]) {
     link.download = file.name
     link.click()
   }
+}
+
+// Dragged onto a page of the tree, the file (or those selected) goes there (NoteTree).
+function onDragStart(event: DragEvent, attachment: Attachment) {
+  if (!event.dataTransfer) return
+  const names = actedOn(attachment).map((a) => a.name)
+  event.dataTransfer.setData(FILES_DRAG_TYPE, JSON.stringify({ noteId: props.noteId, names }))
+  event.dataTransfer.effectAllowed = 'copyMove'
 }
 
 // --- Renaming ------------------------------------------------------------------------------
@@ -186,7 +192,9 @@ async function writeClipboard(files: Attachment[]) {
     await navigator.clipboard.write([
       new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([files.map(markdownOf).join('\n\n')], { type: 'text/plain' }),
+        'text/plain': new Blob([files.map(attachmentMarkdown).join('\n\n')], {
+          type: 'text/plain',
+        }),
       }),
     ])
   } catch {
@@ -206,24 +214,12 @@ const pastable = computed(() => {
 
 /**
  * Pastes the files copied (copies) or cut (they move, their links leaving their note, and the
- * pasteboard empties): added at the end of the note, as picked files are.
+ * pasteboard empties): linked at the end of the note, as picked files are (usePasteboard).
  */
 async function paste() {
-  const content = pasteboard.content.value
-  if (!pastable.value || content?.kind !== 'files') return
+  if (!pastable.value) return
   try {
-    const files = await unwrap(
-      api.notes[':id'].attachments.transfer.$post({
-        param: { id: props.noteId },
-        json: { fromId: content.noteId, names: content.names, move: content.cut },
-      }),
-    )
-    if (content.cut) {
-      pasteboard.clear()
-      // That note's text changed on the server (its links left it): read it again if it's open.
-      announce({ type: 'cards-changed', id: content.noteId })
-    }
-    emit('insert', files.map(markdownOf).join('\n\n'))
+    const files = await pasteboard.pasteFiles(props.noteId)
     selection.value = { ids: files.map((f) => f.name), anchor: files[0]?.name ?? null }
   } catch (error) {
     showError(error, 'Couldn’t paste')
@@ -422,7 +418,7 @@ async function upload(chosen: File[] | null | undefined) {
       const attachment = await unwrap(
         api.notes[':id'].attachments.$post({ param: { id: props.noteId }, form: { file } }),
       )
-      emit('insert', markdownOf(attachment))
+      emit('insert', attachmentMarkdown(attachment))
     } catch (error) {
       showError(error, 'Upload failed')
     }
@@ -457,6 +453,8 @@ async function upload(chosen: File[] | null | undefined) {
           @pointerenter="active = attachment.name"
           @pointerleave="active = null"
           @focusin="active = attachment.name"
+          draggable="true"
+          @dragstart="onDragStart($event, attachment)"
         >
           <!-- eslint-disable-next-line vue/no-v-html -- bundled icon SVG (file-icons.generated.ts) -->
           <span
@@ -480,6 +478,7 @@ async function upload(chosen: File[] | null | undefined) {
             :href="url(attachment)"
             target="_blank"
             rel="noopener"
+            draggable="false"
             class="min-w-0 flex-1 truncate text-sm text-default select-none focus-visible:outline-none"
             @click="(event) => onClick(event, attachment)"
             >{{ attachment.name }}</a

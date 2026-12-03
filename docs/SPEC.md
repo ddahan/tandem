@@ -242,10 +242,15 @@ inside OneDrive so that it is backed up and synced.
     undo history (as a deletion: links to the old name can't come back).
   - **Cut, copy and paste** (see Pasteboard in Interaction patterns): files cut or copied are
     pasted in another note's Files (⌘V on a file, its menu, or the section's paste button, there
-    while files are on the pasteboard, its tooltip saying what it does) or its text. Pasted in
-    the Files, they are linked at the end of the note, as picked files are, and selected. A copy
+    while files are on the pasteboard, its tooltip saying what it does), its text, or on its row
+    in the tree (⌘V, or "Paste 2 files into “Title”" in its menu, before the pages' paste).
+    Pasted in the Files or the tree, they are linked at the end of the note, as picked files are
+    (by its open page, when it is open), and in the Files selected. A copy
     keeps the file's name (numbered, `a 2.txt`, when taken; `a copy.txt` in its own note). Cut
     files move: they leave their note, with their links and images.
+  - **Dragged onto a page of the tree**, files (the one dragged, or the selection it's in) move
+    to that note, as when cut and pasted there; ⌥ held copies them. A drop on their own note
+    does nothing.
   - **Pasted in a note's text**, a file card, chip or image of another note (copied there with
     the text, or from that note's Files, which puts its links on the clipboard) is copied into
     this note's `.assets/` (moved, when it was cut), and what was pasted links to the note's own

@@ -14,6 +14,7 @@ import { actedOn, clickRow, emptySelection, shownIds } from '~/utils/tree-select
 import { focusedItems, reveal, setByHand } from '~/utils/tree-view'
 import { BOOKMARK_DRAG_TYPE, BOOKMARK_FROM_TYPE } from '~/editor/bookmark'
 import { NODES_DRAG_TYPE } from '~/composables/useFavorites'
+import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
 
 const tree = useTree()
 const bookmarks = useBookmarks()
@@ -317,8 +318,38 @@ function pasteTarget(item: TreeItem | null): { parentId: string | null; index?: 
   }
 }
 
-/** Pastes the pages copied (copies) or cut (they move, and the pasteboard empties). */
+/** Files on the pasteboard that page `item` can take (not cut from it). */
+function pastableFiles(item: TreeItem | null) {
+  const content = pasteboard.content.value
+  if (!item || content?.kind !== 'files' || !tree.byId.value.has(content.noteId)) return 0
+  return content.cut && content.noteId === item.id ? 0 : content.names.length
+}
+
+/** Files pasted on a page of the tree: copied (or moved, cut) into it, linked at its end. */
+async function pasteFilesInto(item: TreeItem) {
+  const cut = pasteboard.content.value?.cut
+  try {
+    const files = await pasteboard.pasteFiles(item.id)
+    announceFiles(files.length, item, !!cut)
+  } catch (error) {
+    showError(error, 'Couldn’t paste')
+  }
+}
+
+function announceFiles(count: number, item: TreeItem, moved: boolean) {
+  toast.add({
+    title: `${count > 1 ? `${count} files` : 'File'} ${moved ? 'moved' : 'copied'} to “${item.label}”`,
+    icon: 'i-lucide-paperclip',
+    duration: 2500,
+  })
+}
+
+/**
+ * Pastes the pages copied (copies) or cut (they move, and the pasteboard empties); files, into
+ * the page itself.
+ */
 async function paste(item: TreeItem | null) {
+  if (item && pastableFiles(item)) return pasteFilesInto(item)
   const ids = pastable.value
   const cut = pasteboard.content.value?.cut ?? false
   if (!ids.length) return
@@ -541,6 +572,18 @@ function editItems(item: TreeItem): DropdownMenuItem[] {
 
 /** Paste, when pages are on the pasteboard: saying how many, and whether they move. */
 function pasteItems(item: TreeItem | null): DropdownMenuItem[] {
+  const files = pastableFiles(item)
+  if (item && files) {
+    const what = files > 1 ? `${files} files` : 'file'
+    return [
+      {
+        label: `${pasteboard.content.value?.cut ? 'Move' : 'Paste'} ${what} into “${item.label}”`,
+        icon: 'i-lucide-clipboard-paste',
+        kbds: ['meta', 'v'],
+        onSelect: () => void pasteFilesInto(item),
+      },
+    ]
+  }
   const count = pastable.value.length
   if (!count) return []
   const what = count > 1 ? `${count} pages` : 'page'
@@ -718,7 +761,32 @@ function draggingBookmark(event: DragEvent) {
   return !!event.dataTransfer?.types.includes(BOOKMARK_DRAG_TYPE)
 }
 
+/** Files dragged from a note's Files: dropped on a page, they move there (⌥: copied). */
+function draggingFiles(event: DragEvent) {
+  return !!event.dataTransfer?.types.includes(FILES_DRAG_TYPE)
+}
+
+async function dropFiles(event: DragEvent, item: TreeItem) {
+  const data = event.dataTransfer?.getData(FILES_DRAG_TYPE)
+  if (!data) return
+  const { noteId, names } = JSON.parse(data) as { noteId: string; names: string[] }
+  if (noteId === item.id || !names.length) return
+  const move = !event.altKey
+  try {
+    const files = await pasteboard.transferFiles(item.id, noteId, names, move)
+    announceFiles(files.length, item, move)
+  } catch (error) {
+    showError(error, move ? 'Couldn’t move the files' : 'Couldn’t copy the files')
+  }
+}
+
 function onDragOver(event: DragEvent, item: TreeItem) {
+  if (draggingFiles(event)) {
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = event.altKey ? 'copy' : 'move'
+    dropTarget.value = { id: item.id, zone: 'inside' }
+    return
+  }
   if (draggingBookmark(event)) {
     event.preventDefault()
     dropTarget.value = { id: item.id, zone: 'inside' }
@@ -731,6 +799,11 @@ function onDragOver(event: DragEvent, item: TreeItem) {
 
 async function onDrop(event: DragEvent, item: TreeItem) {
   event.preventDefault()
+  if (draggingFiles(event)) {
+    reset()
+    await dropFiles(event, item)
+    return
+  }
   if (draggingBookmark(event)) {
     reset()
     const id = event.dataTransfer!.getData(BOOKMARK_DRAG_TYPE)

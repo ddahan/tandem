@@ -148,7 +148,7 @@ const GROUPS: Group[] = [
         id: 'files',
         icon: 'i-lucide-paperclip',
         title: 'Files',
-        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as cards when alone on their line (a title you write, the file’s name, size and date, previewed with Space as Quick Look does) or as chips in a sentence. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, managed as in Finder: select several, rename (F2), cut, copy and paste them into another note (its Files, or its text: a file card pasted from another note is copied into this one), download or delete.',
+        text: 'Drop or paste a file anywhere in a note: it is copied into the note’s .assets folder and shown in place, images inline (resizable, full screen on a double click), other files as cards when alone on their line (a title you write, the file’s name, size and date, previewed with Space as Quick Look does) or as chips in a sentence. Removing a file’s last link asks whether to delete the file too. The side panel’s Items lists a note’s attachments with their size, managed as in Finder: select several, rename (F2), cut, copy and paste them into another note (its Files, its page in the tree, or its text: a file card pasted from another note is copied into this one) or drag them onto a page in the tree (⌥ copies), download or delete.',
       },
       {
         id: 'databases',

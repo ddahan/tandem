@@ -52,3 +52,14 @@ export function renameAttachmentLinks(markdown: string, from: string, to: string
       text === oldName && url === to ? `${open}${newName}${middle}${url}` : all,
   )
 }
+
+/** How a note links to one of its files: an image shown, or a link (a card, alone on its line). */
+export function attachmentMarkdown(file: {
+  name: string
+  markdownPath: string
+  isImage: boolean
+}): string {
+  return file.isImage
+    ? `![${file.name}](${file.markdownPath})`
+    : `[${file.name}](${file.markdownPath})`
+}

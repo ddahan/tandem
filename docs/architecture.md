@@ -441,10 +441,12 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   (`SideAttachments`) selects its files with the same functions, by name.
 - Cut, copy and paste: `usePasteboard` (one shared instance, kept in `localStorage` so other
   windows see it): pages (`{ ids, cut }`) or a note's files (`{ noteId, names, cut }`). The tree
-  pastes pages with `copyMany` or `moveMany` (where: `pasteTarget`); the Files panel pastes
-  files through `transferAttachments` and emits their Markdown for the note page to append (as
-  picked files), announcing `cards-changed` for a note files were moved out of (its open page
-  reads it again). Files copied from the panel also go on the clipboard as HTML links to their
+  pastes pages with `copyMany` or `moveMany` (where: `pasteTarget`). Files, pasted in the Files
+  panel or on a tree row, or dropped on one (drag type `application/x-tandem-files`), go
+  through `transferFiles`: `transferAttachments`, then `cards-changed` announced for a note
+  files were moved out of (its open page reads it again), then their links appended: by the
+  note's open page when it registered with `onAttach` (an append by the server would be the
+  owner's, which an open page ignores), otherwise with `POST /notes/:id/append`. Files copied from the panel also go on the clipboard as HTML links to their
   `/files/…` addresses, so that a note's text can paste them. The rows cut show dimmed.
 - Files pasted in a note's text (`NoteEditor`'s `followPastedFiles`): the editor's own copy and
   cut put the note's files of the selection on the pasteboard; after a paste or drop, links and

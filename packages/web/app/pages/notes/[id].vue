@@ -237,6 +237,11 @@ function appendMarkdown(markdown: string) {
   doc.change(next)
 }
 
+// Files pasted into this note (or dropped on it in the tree) are linked here, as picked files
+// are, rather than by the server: the editor would save over them.
+const stopAttaching = usePasteboard().onAttach(id.value, appendMarkdown)
+onBeforeUnmount(stopAttaching)
+
 /**
  * A file deleted from the side panel's Files: its links and images leave the note. In the editor, by a
  * change of its own, out of the undo history (the steps before it stay: typing is still undone),

@@ -202,7 +202,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
         keys: [['meta', 'v']],
         label: 'Paste',
         description:
-          'Inside the folder (or page with pages) focused, otherwise right after the page: a copy, or the pages cut moved there.',
+          'Inside the folder (or page with pages) focused, otherwise right after the page: a copy, or the pages cut moved there. Files on the pasteboard go into the page, linked at its end.',
       },
       {
         keys: [['meta', 'd']],
