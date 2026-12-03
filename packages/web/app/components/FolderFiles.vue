@@ -2,7 +2,7 @@
 // A folder's own files (on disk, directly in it), shown on its page as Finder shows a folder: as
 // icons (images and PDFs as thumbnails) or as a list (name, date, size, kind), sorted by name,
 // kind, date or size (both remembered). Managed as the side panel's Files is (useFileList):
-// select (a click; ⌘-click, ⇧-click, ⌘A), preview (Space, or a double click), rename (F2), cut,
+// select (a click; ⌘-click, ⇧-click, ⌘A), preview (Space, or a double click), rename (Enter or F2), cut,
 // copy, paste, download, delete, drag onto a page of the tree; the arrows move as laid out. Files
 // dropped from the computer (or another note's Files) go in the folder, as does Add files.
 // Nothing links them: a folder holds files, a note links its own.
@@ -375,14 +375,22 @@ defineExpose({ pick: () => picker.value?.click() })
             :aria-label="file.name"
             class="flex h-20 w-full items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <img
-              v-if="thumbnailOf(file)"
-              :src="thumbnailOf(file)!"
-              alt=""
-              loading="lazy"
-              draggable="false"
-              class="max-h-full max-w-full rounded-sm object-contain shadow-sm ring-1 ring-default"
-            />
+            <!-- A thumbnail, its kind's icon on its corner (as Finder's). -->
+            <span v-if="thumbnailOf(file)" class="relative inline-flex max-h-full max-w-full">
+              <img
+                :src="thumbnailOf(file)!"
+                alt=""
+                loading="lazy"
+                draggable="false"
+                class="max-h-20 max-w-full rounded-sm object-contain shadow-sm ring-1 ring-default"
+              />
+              <!-- eslint-disable-next-line vue/no-v-html -- bundled icon SVG (file-icons.generated.ts) -->
+              <span
+                class="absolute -bottom-1 -left-1 size-5 drop-shadow-sm [&_svg]:size-full"
+                data-testid="thumbnail-kind"
+                v-html="fileIconSvg(file.name)"
+              />
+            </span>
             <!-- eslint-disable-next-line vue/no-v-html -- bundled icon SVG (file-icons.generated.ts) -->
             <span v-else class="size-12 [&_svg]:size-full" v-html="fileIconSvg(file.name)" />
           </div>

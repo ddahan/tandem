@@ -8,6 +8,7 @@
 // upload, taken out on delete, following a rename).
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { attachmentMarkdown, type Attachment } from '@tandem/shared'
+import { onClickOutside } from '@vueuse/core'
 import type { MaybeRefOrGetter } from 'vue'
 import { previewKindOf } from '~/utils/file-preview'
 import { filesPrefix } from '~/utils/markdown-paths'
@@ -94,6 +95,12 @@ export function useFileList(options: FileListOptions) {
   function clearSelection() {
     selection.value = emptySelection()
   }
+
+  // A click outside the files lets go of them, as in Finder; not one in a menu or dialog they
+  // opened (outside them in the page), nor on the preview.
+  onClickOutside(() => options.root(), clearSelection, {
+    ignore: ['[role="dialog"]', '[role="menu"]', '[data-reka-popper-content-wrapper]'],
+  })
 
   // --- Previewing, downloading, dragging ----------------------------------------------------------
 
@@ -350,7 +357,7 @@ export function useFileList(options: FileListOptions) {
             {
               label: 'Rename',
               icon: 'i-lucide-pencil',
-              kbds: ['F2'],
+              kbds: ['enter'],
               onSelect: () => startRename(file),
             },
           ],
@@ -406,12 +413,13 @@ export function useFileList(options: FileListOptions) {
   }
 
   /**
-   * Keys on a focused file, as in Finder: Space previews, F2 renames, ⌘X ⌘C ⌘V cut, copy and
+   * Keys on a focused file, as in Finder: Space previews, Enter (or F2) renames, ⌘X ⌘C ⌘V cut, copy and
    * paste, ⌘A selects all, ⌘⌫ (or Delete) deletes, the arrows go from file to file (⇧ adding to
    * the selection), Esc lets go of the selection. Listed on the Shortcuts page and in the menu.
    */
   function onKeydown(event: KeyboardEvent) {
-    if (renaming.value) return
+    // The rename field's own keys (its Enter, which renames, bubbles here once it's gone).
+    if (renaming.value || (event.target as HTMLElement).closest('input')) return
     const name = (event.target as HTMLElement).closest<HTMLElement>('[data-name]')?.dataset.name
     const file = files.value.find((a) => a.name === name)
     if (!file) return
@@ -425,7 +433,7 @@ export function useFileList(options: FileListOptions) {
     }
     if (key === ' ' && plain && previewable(file)) {
       handle(() => preview(file))
-    } else if (key === 'f2') {
+    } else if (key === 'f2' || (key === 'enter' && plain)) {
       handle(() => startRename(file))
     } else if (command && (key === 'c' || key === 'x')) {
       handle(() => putOnPasteboard(actedOn(file), key === 'x'))

@@ -244,9 +244,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       },
       { keys: [['space']], label: 'Preview', description: 'Full screen, as Quick Look.' },
       {
-        keys: [['F2']],
+        keys: [['enter'], ['F2']],
         label: 'Rename',
-        description: 'The file itself: the note’s links follow it.',
+        description: 'The file itself (as in Finder): the note’s links follow it.',
       },
       {
         keys: [

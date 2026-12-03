@@ -278,11 +278,35 @@ test("a folder's files: shown as Finder shows them, kept without a note", async 
   expect((await tree(page)).find((n) => n.id === box.id)?.kind).toBe('folder')
   await expect(page.getByTestId('side-files')).toHaveCount(0)
 
-  // A click selects (nothing opens), ⌘-click adds; a click beside them lets go.
+  // A click selects (nothing opens), ⌘-click adds; a click outside them lets go.
   await file('big.txt').click()
   await expect(file('big.txt')).toHaveAttribute('data-selected', 'true')
   await expect(file('small.txt')).not.toHaveAttribute('data-selected')
   await expect(page.getByRole('dialog')).toBeHidden()
+  await file('small.txt').click(meta)
+  await page
+    .getByRole('heading')
+    .or(page.getByLabel('Title', { exact: true }))
+    .first()
+    .click()
+  await expect(view.locator('[data-selected]')).toHaveCount(0)
+
+  // An image shows as a thumbnail, its kind's icon on its corner.
+  await view.locator('input[type="file"]').setInputFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  })
+  await expect(file('dot.png').locator('img')).toBeVisible()
+  await expect(file('dot.png').getByTestId('thumbnail-kind')).toBeVisible()
+  await expect(file('big.txt').getByTestId('thumbnail-kind')).toHaveCount(0)
+  await file('dot.png').locator('[data-file-focus]').focus()
+  await page.keyboard.press('ControlOrMeta+Backspace')
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete the file' }).click()
+  await expect(file('dot.png')).toHaveCount(0)
 
   // As a list, sorted by size (largest first), then by name again.
   await page.getByRole('radio', { name: 'As a list' }).click()
@@ -292,9 +316,9 @@ test("a folder's files: shown as Finder shows them, kept without a note", async 
   await expect(view.locator('[data-name]')).toHaveText([/small\.txt/, /big\.txt/])
   await view.getByRole('button', { name: 'Name' }).click()
 
-  // F2 renames the file itself.
+  // Enter (or F2) renames the file itself, as in Finder.
   await file('small.txt').locator('[data-file-focus]').focus()
-  await page.keyboard.press('F2')
+  await page.keyboard.press('Enter')
   await expect(view.getByRole('textbox', { name: 'New name' })).toBeFocused()
   await page.keyboard.type('tiny')
   await page.keyboard.press('Enter')

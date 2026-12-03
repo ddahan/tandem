@@ -246,7 +246,7 @@ inside OneDrive so that it is backed up and synced.
   selected as pages are in the tree (Several at once, in Interface: ⌘-click, ⇧-click, ⌘A; one
   selected counts here); an action on a selected file acts on all of them. Each file has a
   menu (its ⋯ on hover, in place of its size, or a right-click): Preview (Space), Open in a new
-  tab, Download, Rename (F2), Cut (⌘X), Copy (⌘C), Paste (⌘V, files on the pasteboard), Delete
+  tab, Download, Rename (↵ or F2), Cut (⌘X), Copy (⌘C), Paste (⌘V, files on the pasteboard), Delete
   (⌘⌫); a selection's: Download, Cut, Copy and Delete N files. ↑ ↓ go from file to file.
   - **Rename** renames the file itself, edited in place (its name selected without its
     extension), refused when the note has a file of that name: the note's links and images
@@ -347,14 +347,15 @@ inside OneDrive so that it is backed up and synced.
   empty folder named "New folder", its name edited in place (selected: typing replaces it).
   It is a folder on disk until written in (as any folder). ⌘Z takes it back (to the trash).
 - **Folders of files** (see Storage: a folder holds files): a folder's page shows its files
-  below its pages, as Finder shows a folder: as icons (images and PDFs as thumbnails, other
+  below its pages, as Finder shows a folder: as icons (images and PDFs as thumbnails, their
+  kind's icon on their bottom left corner, other
   files by kind; the name, size and date on hover) or as a list (name, date modified, size,
   kind), its column titles sorting it (again: the other way round). Sorted by name, kind, date
   modified or size (the Sort menu: ascending or descending; date and size start with the
   newest and largest); the view and the order are remembered for every folder. Above them,
   how many files and their size, Sort, the view, Paste (files on the pasteboard) and Add
-  files. A click selects a file (⌘-click, ⇧-click and ⌘A select several; a click beside them
-  lets go), a double click previews it (or opens it in a new tab, when the browser can't show
+  files. A click selects a file (⌘-click, ⇧-click and ⌘A select several; a click beside them,
+  or anywhere outside them, lets go), a double click previews it (or opens it in a new tab, when the browser can't show
   it); the arrows go from file to file as they are laid out (⇧ adds to the selection). Each
   file has the menu, keys, renaming, cut, copy, paste, deleting and dragging of the side
   panel's Files (in Editing); pasted, added or dropped files are selected. Files dropped from
@@ -712,10 +713,12 @@ changes changes for all of them (and here).
   preview); ⌫ removes it from the note and ⌘Z brings it back. Changing what it shows is an
   action of its menu (Edit bookmark, Rename), done in the card.
 - **Renaming**: F2 on what is selected (a page in the tree, a file in the Files, a file card),
-  or Rename in its menu; the name edited in place (selected, so that typing replaces it; a
+  or Rename in its menu; on a file of a note's Files or a folder's, ↵ too (as in Finder: ↵ on a
+  page of the tree opens it); the name edited in place (selected, so that typing replaces it; a
   file's without its extension), Enter ends it, Esc leaves it as it was.
 - **Lists of things** (the pages' tree, a note's Files, a folder's files): rows selected as in
-  Finder (⌘-click, ⇧-click; Esc lets go), the selected ones tinted; an action on a selected row
+  Finder (⌘-click, ⇧-click; Esc lets go, and a click outside a note's or a folder's files),
+  the selected ones tinted; an action on a selected row
   acts on all of them, on another row on that row alone (a right-click selects it). Each row has
   a menu (⋯ on hover, or a right-click) listing its actions with their keys, which work on a
   focused row. A short list beside a note (a note's Files) opens a file on a click; a folder's
