@@ -152,9 +152,9 @@ const GROUPS: Group[] = [
       },
       {
         id: 'databases',
-        icon: 'i-lucide-sheet',
+        icon: 'i-lucide-database',
         title: 'Databases',
-        text: 'Type /database for a table with typed columns (text, number, money in €, date, checkbox, one or several colored choices). Edit it like a spreadsheet: cells in place, arrows between them, rows added, moved and deleted from the keyboard. Columns are renamed, resized, moved, deleted or change type (values converted). Sort and filters are saved with it, so everyone, agents too, sees the same view. Its data is kept in Tandem: the note only holds a block naming it.',
+        text: 'Type /database for a table with typed columns (text, number, money in €, date, checkbox, one or several colored choices). Edit it as a Markdown table, with the same keys: cells in place, arrows, Tab and ↵ between them, rows added, moved, duplicated and deleted as lines are (⌘↵, ⌥↑ ⌥↓, ⇧⌥↑ ⇧⌥↓, ⌘⇧K). Columns are renamed, resized, moved, deleted or change type (values converted). Sort and filters are saved with it, so everyone, agents too, sees the same view. Its data is kept in Tandem: the note only holds a block naming it.',
       },
       {
         id: 'bookmarks',

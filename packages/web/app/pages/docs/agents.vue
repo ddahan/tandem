@@ -28,7 +28,7 @@ const abilities = [
   },
   { icon: 'i-lucide-paperclip', text: 'Attach files, and insert them in a note.' },
   {
-    icon: 'i-lucide-sheet',
+    icon: 'i-lucide-database',
     text: 'Read and change databases: rows, as your saved view shows them.',
   },
   {

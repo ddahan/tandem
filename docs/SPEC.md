@@ -131,8 +131,8 @@ inside OneDrive so that it is backed up and synced.
   code blocks with syntax highlighting and a copy button, Mermaid diagrams (read mode shows
   the diagram only; edit mode, toggled per diagram, adds its code above it), callouts
   (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`…), collapsible sections (`<details>`), horizontal
-  rules, emojis (`:shortcode:` and a picker), tables (GFM: no merged cells, inline content
-  only), a `/` slash menu and a floating toolbar.
+  rules, emojis (`:shortcode:` and a picker), tables (see Tables), a `/` slash menu and a
+  floating toolbar.
 - **Inline code and links end where they end**: Enter at the end of inline code starts the new
   line (or item) in plain text; → at the end of a line ending with inline code or a link goes
   on to the next line at once, typing nothing (it used to type a space first: the first press
@@ -194,15 +194,21 @@ inside OneDrive so that it is backed up and synced.
     icon of its file type, or a generic one). A chip is a button: clicking it opens the file
     in a new tab (the browser shows PDFs, images, videos and text, and downloads other
     files).
-- **Databases**: next to tables (GFM, in the note), `/database` inserts a database: a table
+- **Tables** (GFM, in the note: no merged cells, inline content only): `/Table` inserts one,
+  three by three with a header row. A grid, with a database's keys (see Interaction patterns ›
+  Grids). Its header row is its columns: it stays first (no row goes above it, and it isn't
+  moved, duplicated or deleted). While the cursor is in it, a toolbar above it adds a row or a
+  column after the cursor's, toggles the header row, and deletes the row, the column or the
+  table. A line in a cell (Shift+Enter) is written `<br>`.
+- **Databases**: next to tables, `/database` inserts a database: a table
   whose rows and typed columns (text, number, money in euros, date, checkbox,
   choice, multiple choices) are kept in Tandem, not
   in the Markdown. The note only has a block naming it (` ```database ` with `id: …`); the
-  data is safe in the database and its backup copy. Cells are edited in place (Enter saves,
-  Escape puts the saved value back; arrows go to the next cell, as in a spreadsheet, once the
-  caret is at the start or end of the text (of several lines: its very start or end; in a date,
-  ↑ / ↓ change the part, ← / → leave it from its first or last); text wraps, Shift+Enter starts a new line, and the row
-  grows with it; dates typed day, month, year, or picked in a calendar whose weeks start on
+  data is safe in the database and its backup copy. A grid, with a table's keys (see
+  Interaction patterns › Grids): cells are edited in place, a value saved as its cell is left
+  (Enter, Tab, an arrow, a click elsewhere), Escape putting the saved value back first; in a
+  date, ↑ / ↓ change the part, ← / → leave it from its first or last; text wraps,
+  Shift+Enter starts a new line, and the row grows with it; dates typed day, month, year, or picked in a calendar whose weeks start on
   Monday, shown `17/10/2026`; numbers French; amounts in euros (`1 234 €`, kept to the cent;
   as soon as one amount of a column has cents, every amount of it shows two decimals,
   `1 234,00 €`, so that a column's amounts always look alike); choices picked in a menu;
@@ -214,11 +220,11 @@ inside OneDrive so that it is backed up and synced.
   the edge resets it. A database wider than the page's text makes the page full width while
   the note is open (the ⋯ menu's width toggle then says so); wider still, it scrolls sideways.
   The table is as wide as its columns, an "Add a column" + right after its header. A row's
-  buttons show before it on hover (or while one of its cells is being edited): + inserts a row
-  right below it, the cursor in its first cell (⌘Enter in a cell too, saving the value first),
-  × deletes it at once (⌘Z brings it back). "New row" adds one at the end. ⌥↑ / ⌥↓ in a
-  cell move its row up or down among the rows shown, the cursor staying in it; a sorted table
-  says it must stop being sorted first. Each column's menu renames it, changes its type (values converted when they can be; a column
+  buttons show before it on hover (or while one of its cells is being edited), out of the Tab
+  order: + inserts a row right below it, the cursor in its first cell (⌘↵), × deletes it at
+  once (⌘⇧K; ⌘Z brings it back). "New row" adds one at the end. Rows move among the rows
+  shown (rows hidden by the filters keep their place); a sorted database says it must stop
+  being sorted first. Each column's menu renames it, changes its type (values converted when they can be; a column
   becoming a choice list takes its values as choices, separated by commas for multiple choices;
   between one choice and multiple choices, the choices stay and a cell keeps its first one), edits choices, sorts, filters, moves
   and deletes it (at once: ⌘Z brings it back with its values). Its choices are edited one per
@@ -702,11 +708,23 @@ why). Docs › Backups explains it all to people; this is the behavior.
 Things of one kind behave alike: a new one follows the pattern of its kind, and a pattern that
 changes changes for all of them (and here).
 
-- **Cards in a note** (bookmarks, files; databases are selected alike): a click anywhere on one
+- **Cards in a note** (bookmarks, files): a click anywhere on one
   selects it (framed, the focus left in the note) and opens its menu, also from its ⋯ button
   (shown on hover, or selected); a double click opens what it shows (the website, the file's
   preview); ⌫ removes it from the note and ⌘Z brings it back. Changing what it shows is an
   action of its menu (Edit bookmark, Rename), done in the card.
+- **Grids** (Markdown tables, databases): a database is a table with typed columns; what both
+  do, they do the same way. A grid is a block that is selected whole (framed, as a card: ⌫
+  removes it, ⌘Z brings it back) by Esc in one of its cells, its handle, or a click on a
+  database's frame; Enter on it goes to its first cell. In a cell, Tab / ⇧Tab go to the next or
+  previous cell (Tab in the last one adds a row, ⇧Tab in the first stays); Enter is done with
+  the cell: the cell below, or below the last row the line after the grid (made when there is
+  none); ⇧Enter is a new line in the cell; arrows go to the next cell once the caret is at the
+  edge of the text, out of the grid past its first or last row, and into it from the text next
+  to it. A row is the grid's line, so the line keys act on it: ⌘↵ / ⌘⇧↵ insert one below or
+  above (the cursor in its first cell), ⌥↑ / ⌥↓ move it (the cursor staying in its cell),
+  ⇧⌥↑ / ⇧⌥↓ duplicate it (the cursor in the copy), ⌘⇧K deletes it. The header (a table's
+  header row) is the grid's columns: it stays first.
 - **Renaming**: F2 on what is selected (a page in the tree, a file in the Files, a file card),
   or Rename in its menu; on a file of a note's Files or a folder's, ↵ too (as in Finder: ↵ on a
   page of the tree opens it); the name edited in place (selected, so that typing replaces it; a
@@ -810,7 +828,8 @@ changes changes for all of them (and here).
   where it is open, as an agent's do. A note trashed or deleted (in any window, or by an agent)
   closes its window.
 - VS Code editing shortcuts: move blocks and list items (⌥↑/⌥↓), duplicate them (⇧⌥↑/⇧⌥↓),
-  delete them (⌘⇧K), insert a line below or above (⌘↵ / ⌘⇧↵), and select occurrences of a
+  delete them (⌘⇧K), insert a line below or above (⌘↵ / ⌘⇧↵) (in a table or a database, the
+  row: Interaction patterns › Grids), and select occurrences of a
   word (⌘D, ⌘⇧L) to type, erase or delete in all of them at once. The arrows then move every
   cursor (⇧ selects, by word and to the line's start or end as with one cursor; ↑ ↓ by lines as
   shown; cursors that meet become one); Esc or a click goes back to one selection; pasting

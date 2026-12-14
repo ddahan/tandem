@@ -672,3 +672,102 @@ test('arrows go from cell to cell once the caret is at the edge of the text', as
     })
     .toBe(10)
 })
+
+test('a database’s keys are a table’s: Tab, Enter, Esc, in and out, and the row keys', async ({
+  page,
+  request,
+}) => {
+  const note = await createNote(request, 'Grid keys', 'Intro')
+  const database = await api<Database>(request, 'POST', `/notes/${note.id}/databases`, {
+    columns: [
+      { name: 'Task', type: 'text' },
+      { name: 'Count', type: 'number' },
+    ],
+  })
+  const [task, count] = database.columns
+  await api(request, 'PATCH', `/databases/${database.id}/rows/${database.rows[0]!.id}`, {
+    cells: { [task!.id]: 'A', [count!.id]: 1 },
+  })
+  await api(request, 'POST', `/databases/${database.id}/rows`, {
+    cells: { [task!.id]: 'B', [count!.id]: 2 },
+  })
+  await api(request, 'POST', `/notes/${note.id}/append`, {
+    content: `\`\`\`database\nid: ${database.id}\n\`\`\``,
+  })
+  await openNote(page, note.id)
+  const block = page.getByTestId('database')
+  const tasks = block.getByRole('textbox', { name: 'Task' })
+  const counts = block.getByRole('textbox', { name: 'Count' })
+  const order = async () => {
+    const latest = await api<Database>(request, 'GET', `/databases/${database.id}`)
+    return latest.rows.map((row) => [row.cells[task!.id] ?? null, row.cells[count!.id] ?? null])
+  }
+  await expect(tasks).toHaveCount(2)
+
+  // ↓ from the text above: its first cell. Tab goes cell to cell (not to the row's buttons).
+  await page.locator('.ProseMirror p', { hasText: 'Intro' }).click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowDown')
+  await expect(tasks.first()).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(counts.first()).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(tasks.nth(1)).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(counts.first()).toBeFocused()
+  // Enter: saved, the cell below.
+  await page.keyboard.press('End')
+  await page.keyboard.type('0')
+  await page.keyboard.press('Enter')
+  await expect(counts.nth(1)).toBeFocused()
+  await expect.poll(order).toEqual([
+    ['A', 10],
+    ['B', 2],
+  ])
+
+  // Tab in the last cell: a new row, the cursor in its first cell.
+  await page.keyboard.press('Tab')
+  await expect(tasks).toHaveCount(3)
+  await expect(tasks.nth(2)).toBeFocused()
+  await page.keyboard.type('C')
+  // ⌘⇧↵: a row above; ⇧⌥↑: a copy of C above it; ⌘⇧K deletes it; ⌥↑ moves C up.
+  await page.keyboard.press('ControlOrMeta+Shift+Enter')
+  await expect(tasks).toHaveCount(4)
+  await expect(tasks.nth(2)).toBeFocused()
+  await page.keyboard.type('Above')
+  await tasks.nth(3).click()
+  await page.keyboard.press('Shift+Alt+ArrowUp')
+  await expect(tasks).toHaveCount(5)
+  await expect(tasks.nth(3)).toBeFocused()
+  await expect(tasks.nth(3)).toHaveValue('C')
+  await page.keyboard.press('ControlOrMeta+Shift+K')
+  await expect(tasks).toHaveCount(4)
+  await expect(tasks.nth(3)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(tasks.nth(2)).toBeFocused()
+  await expect.poll(order).toEqual([
+    ['A', 10],
+    ['B', 2],
+    ['C', null],
+    ['Above', null],
+  ])
+
+  // Esc: the value put back, the database selected (framed); Enter: its first cell.
+  await page.keyboard.type('typed')
+  await page.keyboard.press('Escape')
+  await expect(tasks.nth(2)).toHaveValue('C')
+  await expect(block).toHaveClass(/is-selected/)
+  await page.keyboard.press('Enter')
+  await expect(tasks.first()).toBeFocused()
+  await expect(block).not.toHaveClass(/is-selected/)
+  // ↑ from the first row: the text above. Enter in the last row: a line below the database.
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.type('!')
+  await tasks.nth(3).click()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Below.')
+  await waitSaved(page)
+  await expect
+    .poll(() => noteContent(request, note.id))
+    .toBe(`Intro!\n\n\`\`\`database\nid: ${database.id}\n\`\`\`\n\nBelow.\n`)
+})

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // A database cell, edited in place with the control of its column's type: native fields for
 // text, numbers and checkboxes (a table can have hundreds of rows), Nuxt UI's for dates and
-// choices (as everywhere else in the app). A value is saved when it is committed (Enter,
-// leaving the cell, a pick), not at each keystroke; the server checks it. While a cell is
-// being edited it keeps what is typed: the table reloads with every change (yours, an
+// choices (as everywhere else in the app). A value is saved when it is committed (leaving the
+// cell, as Enter or Tab do; a pick), not at each keystroke; the server checks it. While a cell
+// is being edited it keeps what is typed: the table reloads with every change (yours, an
 // agent's), which would otherwise put the saved value back under the cursor.
 import { cellText, requiresValue, type CellValue, type DatabaseColumn } from '@tandem/shared'
 import DatabaseDate from '~/components/editor/DatabaseDate.vue'
@@ -47,19 +47,13 @@ function onBlur() {
 }
 
 /**
- * Enter commits (by leaving the cell), Escape puts the value back. In text cells, Shift+Enter
- * starts a new line (not while an input method composes: its Enter picks a word).
+ * Escape puts the value back (and leaves the cell: the database then selects itself). Enter,
+ * Tab and arrows are the grid's (DatabaseView): leaving the cell commits the value.
  */
 function onKey(event: KeyboardEvent) {
-  const input = event.target as HTMLInputElement | HTMLTextAreaElement
-  if (event.key === 'Enter' && !event.isComposing) {
-    if (event.shiftKey && input instanceof HTMLTextAreaElement) return
-    event.preventDefault()
-    input.blur()
-  } else if (event.key === 'Escape') {
-    draft.value = shown.value
-    input.blur()
-  }
+  if (event.key !== 'Escape') return
+  draft.value = shown.value
+  ;(event.target as HTMLInputElement | HTMLTextAreaElement).blur()
 }
 
 // Nuxt UI's select can't have an empty value: "no choice" is an item of its own.

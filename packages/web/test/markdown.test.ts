@@ -77,6 +77,13 @@ describe('Markdown round-trip', () => {
     expect(editor!.getJSON().content?.[0]?.type).toBe('table')
   })
 
+  // ⌘⇧K deletes a table's rows down to its header row (editor/table-keys.ts).
+  it('keeps a table with its header row only', () => {
+    const table = '| Name | Value |\n| ---- | ----- |'
+    expect(roundTrip(table)).toBe(table)
+    expect(editor!.getJSON().content?.[0]?.type).toBe('table')
+  })
+
   it('keeps wiki links as nodes, not escaped text', () => {
     const markdown = 'See [[Projects/Roadmap#Goals|the roadmap]] and [[Ideas]].'
     expect(roundTrip(markdown)).toBe(markdown)

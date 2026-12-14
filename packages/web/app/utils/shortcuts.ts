@@ -317,7 +317,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
           ['alt', 'arrowdown'],
         ],
         label: 'Move up or down',
-        description: 'List items move within their list.',
+        description: 'List items move within their list; in a table or a database, the row.',
       },
       {
         keys: [
@@ -363,28 +363,47 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    id: 'databases',
-    title: 'Database cells',
-    description: 'While a cell of a database is being edited.',
-    icon: 'i-lucide-database',
+    id: 'grids',
+    title: 'Tables and databases',
+    description:
+      'In a cell of a Markdown table or a database: the same keys. A row is the grid’s line: the line keys act on it.',
+    icon: 'i-lucide-table',
     shortcuts: [
-      { keys: [['enter']], label: 'Save the value', description: 'Leaving the cell does too.' },
+      {
+        keys: [['tab'], ['shift', 'tab']],
+        label: 'Next or previous cell',
+        description: 'Tab in the last cell adds a row.',
+      },
+      {
+        keys: [['enter']],
+        label: 'The cell below',
+        description:
+          'Below the last row, the line after the grid. In a database, the value is saved (leaving the cell does too).',
+      },
       {
         keys: [['shift', 'enter']],
-        label: 'New line',
-        description: 'In text cells: they grow with their lines.',
+        label: 'New line in the cell',
+        description: 'A database’s text cells grow with their lines.',
       },
-      { keys: [['escape']], label: 'Put the saved value back' },
       {
         keys: [['arrowup'], ['arrowdown'], ['arrowleft'], ['arrowright']],
         label: 'Go to the next cell',
         description:
-          'Once the caret is at the start or end of the text (a text of several lines: its very start or end). In a date, ↑ / ↓ change the part.',
+          'Once the caret is at the start or end of the text (a text of several lines: its very start or end); past the first or last row, out of the grid. In a date, ↑ / ↓ change the part.',
       },
       {
-        keys: [['meta', 'enter']],
-        label: 'Insert a row below',
-        description: 'The value is saved first; the cursor goes to the new row.',
+        keys: [['escape']],
+        label: 'Select the grid',
+        description:
+          'In a database, the saved value is put back first. Enter on a selected grid goes back to its first cell; ⌫ removes it.',
+      },
+      {
+        keys: [
+          ['meta', 'enter'],
+          ['meta', 'shift', 'enter'],
+        ],
+        label: 'Insert a row below or above',
+        description: 'The cursor goes to its first cell (a database saves the value first).',
       },
       {
         keys: [
@@ -392,12 +411,25 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
           ['alt', 'arrowdown'],
         ],
         label: 'Move the row up or down',
-        description: 'Not while the table is sorted.',
+        description: 'A table’s header row stays first; a sorted database doesn’t move rows.',
+      },
+      {
+        keys: [
+          ['shift', 'alt', 'arrowup'],
+          ['shift', 'alt', 'arrowdown'],
+        ],
+        label: 'Duplicate the row above or below',
+        description: 'The cursor goes to the copy.',
+      },
+      {
+        keys: [['meta', 'shift', 'k']],
+        label: 'Delete the row',
+        description: 'Not a table’s header.',
       },
       {
         keys: [['enter']],
         label: 'Add the next choice',
-        description: 'In a choice of the choices editor (a column’s Edit choices…).',
+        description: 'In a choice of a database’s choices editor (a column’s Edit choices…).',
       },
     ],
   },

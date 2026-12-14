@@ -592,6 +592,21 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   `NoteEditor`'s `readOnly` goes to the TipTap editor (`setEditable`: UEditor reads `editable`
   once). The Markdown view (`MarkdownSource.vue`) numbers its lines: each number is as tall as
   its wrapped line, measured in a hidden copy of the text with the same width and font.
+- Grids (Markdown tables and databases; SPEC › Interaction patterns › Grids): their keys are
+  decided once, in `utils/grid-keys.ts`: `gridAction` (a key in a cell → insert, move,
+  duplicate or delete the row, next or previous cell, the cell below, select the grid; ⌘ is
+  Ctrl off a Mac) and `cellMove` (when an arrow leaves a database's field). Tables are TipTap's
+  `TableKit` (not resizable: GFM has no widths; `allowTableNodeSelection`, so that Esc and the
+  handle select one whole); `editor/table-keys.ts` (`TableKeys`, before `BlockKeys`, which
+  acted on the cell's paragraph: ⌘↵ wrote a `<br>`) runs `gridAction` on the table as plain
+  nodes (GFM has no merged cells; the header row, of `tableHeader` cells, stays first), and
+  leaves Tab to TipTap. A database's
+  cells are fields out of the editor's text: `DatabaseView` runs the same actions on them
+  (below), and `editor/database.ts` enters one from the note (↓ / ↑ at the edge of the text
+  next to it, Enter on it selected) by focusing a field (`utils/database-cells.ts`). Going back
+  to the note (Esc, past the first or last row) dispatches on the editor's view and focuses it
+  at once: TipTap's `focus` command waits a frame, and what was typed meanwhile went to the
+  cell left.
 - Databases: `editor/database.ts` is an atom block read from and written to the fenced block
   (its own Markdown tokenizer, before code blocks); `components/editor/DatabaseView.vue` draws
   it (title, sort and filter controls, the table with a menu per column), with
@@ -610,7 +625,9 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   first cell, in the scroll container's start padding (pulled into the page's margin from sm
   up); the table's borders are separate (not collapsed) so the header's corners can be round.
   `useDatabase` runs changes one after another, in order: a cell saved on blur, then the row
-  ⌘Enter adds, apply in that order. Moving a row (`POST /databases/:id/rows/:rowId/move`,
+  a key adds, apply in that order (a duplicated row's values are read when its turn comes, so
+  that it has the value just saved). A row goes after another, before another
+  (`POST /databases/:id/rows` with `after` or `before`) or last. Moving a row (`POST /databases/:id/rows/:rowId/move`,
   `after` a row or null for first) renumbers the rows' positions. `useDatabase` loads one, reloads it on its
   `database` events (only the latest load counts) and changes it through the API. The last 20
   databases shown stay in memory (`utils/recent-cache.ts`, a few KB each): a block shown again

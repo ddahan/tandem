@@ -29,6 +29,8 @@ import { ListMarkers } from './list-markers'
 import { NoteParagraph } from './paragraph'
 import { PasteUrl } from './paste-url'
 import { Todos } from './todos'
+import { suggestionOpen } from './suggestions'
+import { TableKeys } from './table-keys'
 import { Occurrences } from './occurrences'
 import { ResizableImage, type OpenedImage } from './image'
 import { WikiLink, type WikiLinkAttributes } from './wiki-link'
@@ -86,12 +88,7 @@ function escapeOut(onEscape: () => void) {
           props: {
             handleKeyDown(view, event) {
               if (event.key !== 'Escape' || event.isComposing) return false
-              const menuOpen = view.state.plugins.some(
-                (plugin) =>
-                  (plugin.getState(view.state) as { active?: unknown } | undefined)?.active ===
-                  true,
-              )
-              if (!menuOpen) onEscape()
+              if (!suggestionOpen(view.state)) onEscape()
               return false
             },
           },
@@ -107,7 +104,9 @@ export function createExtensions(options: ExtensionOptions = {}): AnyExtension[]
     NoteParagraph,
     InlineCodeEnds,
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
-    TableKit.configure({ table: { resizable: false } }),
+    // A table can be selected whole (Esc in a cell, its handle), as a database is.
+    TableKit.configure({ table: { resizable: false, allowTableNodeSelection: true } }),
+    TableKeys,
     NestedOrderedList,
     TaskList,
     TaskItem.configure({ nested: true }),

@@ -200,7 +200,7 @@ export const DOCS_BLOCK_GROUPS: DocsBlockGroup[] = [
         title: 'Table',
         icon: 'i-lucide-table',
         description:
-          'A GitHub table, in the note: text in its cells (no merged cells, no lists). Its toolbar adds and removes rows and columns.',
+          'A GitHub table, in the note: text in its cells (no merged cells, no lists). Tab and ↵ go from cell to cell; a row is a line: ⌘↵ adds one below, ⌥↑ / ⌥↓ move it, ⇧⌥↓ duplicates it, ⌘⇧K deletes it (Shortcuts › Tables and databases). Esc selects the table. Its toolbar adds and removes rows and columns.',
         slash: 'Table',
         markdown:
           '| Team   | Seats | Plan |\n| ------ | ----- | ---- |\n| Design | 4     | Pro  |\n| Sales  | 12    | Team |',
@@ -208,9 +208,9 @@ export const DOCS_BLOCK_GROUPS: DocsBlockGroup[] = [
       {
         id: 'database',
         title: 'Database',
-        icon: 'i-lucide-sheet',
+        icon: 'i-lucide-database',
         description:
-          'Rows with typed columns (text, number, date, checkbox, choice), sorted and filtered, edited in place (Shift+Enter for a new line in a text cell, ⌘Enter for a row below, ⌥↑ / ⌥↓ to move a row), columns resized from their edge. Its data is in Tandem: the note only has a block naming it. Agents read and change it with their tools.',
+          'A table with typed columns (text, number, money, date, checkbox, choices), sorted and filtered. Its cells and rows take a table’s keys: Tab and ↵ go from cell to cell; ⌘↵ adds a row below, ⌥↑ / ⌥↓ move it, ⇧⌥↓ duplicates it, ⌘⇧K deletes it (Shortcuts › Tables and databases). Esc selects the database. Columns are resized from their edge. Its data is in Tandem: the note only has a block naming it. Agents read and change it with their tools.',
         slash: 'Database',
         markdown: '```database\nid: 01JB7Q2V9X3K8M4N5P6R7S8T9V\n```',
         preview: null,

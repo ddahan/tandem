@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellMove, type CellField } from '../app/utils/database-keys'
+import { cellMove, gridAction, type CellField, type GridKey } from '../app/utils/grid-keys'
 
 const text = (start: number, length: number, multiline = false, end = start): CellField => ({
   kind: 'text',
@@ -50,5 +50,49 @@ describe('arrow keys between database cells', () => {
       expect(cellMove(key, { kind: 'control' })).not.toBeNull()
     }
     expect(cellMove('Enter', { kind: 'control' })).toBeNull()
+  })
+})
+
+const key = (k: string, modifiers: Partial<GridKey> = {}): GridKey => ({
+  key: k,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...modifiers,
+})
+
+describe('the keys of a grid’s cell (tables and databases alike)', () => {
+  it('acts on rows with the block keys', () => {
+    expect(gridAction(key('Enter', { metaKey: true }), true)).toBe('insertBelow')
+    expect(gridAction(key('Enter', { metaKey: true, shiftKey: true }), true)).toBe('insertAbove')
+    expect(gridAction(key('ArrowUp', { altKey: true }), true)).toBe('moveUp')
+    expect(gridAction(key('ArrowDown', { altKey: true }), true)).toBe('moveDown')
+    expect(gridAction(key('ArrowUp', { altKey: true, shiftKey: true }), true)).toBe('duplicateUp')
+    expect(gridAction(key('ArrowDown', { altKey: true, shiftKey: true }), true)).toBe(
+      'duplicateDown',
+    )
+    expect(gridAction(key('K', { metaKey: true, shiftKey: true }), true)).toBe('deleteRow')
+  })
+
+  it('uses Ctrl for ⌘ off a Mac, and leaves the other modifier alone', () => {
+    expect(gridAction(key('Enter', { ctrlKey: true }), false)).toBe('insertBelow')
+    expect(gridAction(key('Enter', { ctrlKey: true }), true)).toBeNull()
+    expect(gridAction(key('Enter', { metaKey: true }), false)).toBeNull()
+  })
+
+  it('moves between cells: Tab, ⇧Tab, Enter; Esc goes back to the grid', () => {
+    expect(gridAction(key('Tab'), true)).toBe('nextCell')
+    expect(gridAction(key('Tab', { shiftKey: true }), true)).toBe('previousCell')
+    expect(gridAction(key('Enter'), true)).toBe('cellBelow')
+    expect(gridAction(key('Escape'), true)).toBe('selectGrid')
+  })
+
+  it('leaves the cell its own keys', () => {
+    expect(gridAction(key('Enter', { shiftKey: true }), true)).toBeNull()
+    expect(gridAction(key('Enter', { isComposing: true }), true)).toBeNull()
+    expect(gridAction(key('ArrowUp'), true)).toBeNull()
+    expect(gridAction(key('k', { metaKey: true }), true)).toBeNull()
+    expect(gridAction(key('a'), true)).toBeNull()
   })
 })

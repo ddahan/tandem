@@ -18,7 +18,10 @@ import DatabaseCell from '~/components/editor/DatabaseCell.vue'
 import DatabaseChoices from '~/components/editor/DatabaseChoices.vue'
 import DatabaseFilters from '~/components/editor/DatabaseFilters.vue'
 import { BLOCK_WIDTHS } from '~/utils/block-widths'
-import { cellMove, type CellDirection, type CellField } from '~/utils/database-keys'
+import { NodeSelection, Selection, type Transaction } from '@tiptap/pm/state'
+import { leaveBelow } from '~/editor/table-keys'
+import { focusCellField, isText } from '~/utils/database-cells'
+import { cellMove, gridAction, type CellDirection, type CellField } from '~/utils/grid-keys'
 import { keysText } from '~/utils/platform-keys'
 
 const props = defineProps(nodeViewProps)
@@ -32,6 +35,7 @@ const {
   setSort,
   setFilters,
   addRow,
+  duplicateRow,
   setCell,
   moveRow,
   deleteRow,
@@ -375,37 +379,15 @@ const sortedBy = computed(() => {
 
 // --- Rows ------------------------------------------------------------------------------------
 
-/** Deletes a row, without asking: ⌘Z brings it back. */
-async function removeRow(rowId: string) {
-  await deleteRow(rowId)
-}
+/** The position of a row among those shown. */
+const shownIndex = (rowId: string) => rows.value.findIndex((row) => row.id === rowId)
 
-/**
- * Puts the cursor in a row's cell (its column's position), once the table shows it: at the
- * start of its field, or at its end (a text's caret, a date's last part).
- */
+/** Puts the cursor in a row's cell (its column's position), once the table shows it. */
 async function focusCell(rowId: string, column: number, at: 'start' | 'end' = 'start') {
   await nextTick()
   const row = table.value?.querySelector(`tr[data-row-id="${CSS.escape(rowId)}"]`)
   const cell = row?.children[column]
-  if (!cell) return
-  // A date's part (day or year), not its calendar button.
-  const parts = cell.querySelectorAll<HTMLElement>('[role="spinbutton"]')
-  const field =
-    (at === 'end' ? parts[parts.length - 1] : parts[0]) ??
-    cell.querySelector<HTMLElement>('textarea, input, button')
-  field?.focus()
-  if (isText(field)) {
-    const caret = at === 'end' ? field.value.length : 0
-    field.setSelectionRange(caret, caret)
-  }
-}
-
-function isText(element: unknown): element is HTMLInputElement | HTMLTextAreaElement {
-  return (
-    element instanceof HTMLTextAreaElement ||
-    (element instanceof HTMLInputElement && element.type === 'text')
-  )
+  if (cell) focusCellField(cell, at)
 }
 
 /** The field of a cell an arrow is pressed in (see cellMove). */
@@ -436,7 +418,7 @@ function fieldOf(target: HTMLElement, cell: HTMLElement): CellField {
 
 /** The cell an arrow goes to from row `rowId`'s column `column`, among the rows shown. */
 function cellTowards(rowId: string, column: number, direction: CellDirection) {
-  const index = rows.value.findIndex((row) => row.id === rowId)
+  const index = shownIndex(rowId)
   const columns = database.value?.columns.length ?? 0
   if (direction === 'left' || direction === 'right') {
     const target = column + (direction === 'left' ? -1 : 1)
@@ -447,37 +429,50 @@ function cellTowards(rowId: string, column: number, direction: CellDirection) {
 }
 
 /**
- * Arrows go from cell to cell once their field has nothing left to do (see cellMove). Caught
- * before the field sees them: a choice opens its menu on ↑ / ↓. The cell left saves its value
- * as it loses the focus.
+ * Puts the note's selection where `select` says, the focus back in the note at once (TipTap's
+ * focus command waits a frame: what is typed meanwhile went to the cell left).
  */
-function onCellArrow(event: KeyboardEvent, rowId: string) {
-  if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-  const target = event.target as HTMLElement
-  const cell = target.closest('td')
-  if (!cell) return
-  const direction = cellMove(event.key, fieldOf(target, cell))
-  if (!direction) return
-  const column = [...cell.parentElement!.children].indexOf(cell)
-  const next = cellTowards(rowId, column, direction)
-  event.preventDefault()
-  event.stopPropagation()
-  if (!next) return
-  // Coming from below or the right, the caret lands at the end: further arrows keep going.
-  void focusCell(
-    next.rowId,
-    next.column,
-    direction === 'up' || direction === 'left' ? 'end' : 'start',
-  )
+function backToNote(select: (tr: Transaction, pos: number) => void) {
+  const pos = props.getPos()
+  if (typeof pos !== 'number') return
+  const { view } = props.editor
+  const tr = view.state.tr
+  select(tr, pos)
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
+
+/** The database selected as a block in the note (framed), the focus back in the note. */
+function selectBlock() {
+  touched.value = false
+  backToNote((tr, pos) => tr.setSelection(NodeSelection.create(tr.doc, pos)))
+}
+
+/**
+ * Out of the database into the note, above or below it (as an arrow past a table's first or
+ * last row): above, the nearest text (or the database selected, first in the note); below, the
+ * line after it, made when there is none (as from a table: leaveBelow).
+ */
+function leave(direction: 'up' | 'down') {
+  backToNote((tr, pos) => {
+    // The node's size from the document: through the prop's reactive proxy, an atom's reads 2.
+    if (direction === 'down') return void leaveBelow(tr, pos + tr.doc.nodeAt(pos)!.nodeSize)
+    const target = Selection.findFrom(tr.doc.resolve(pos), -1, true)
+    tr.setSelection(target ?? NodeSelection.create(tr.doc, pos))
+    if (!target) touched.value = false
+  })
+}
+
+/** Adds a row (`add`), then puts the cursor in it: in column `column`. */
+async function addAndFocus(add: () => Promise<boolean>, column = 0) {
+  const before = new Set(database.value?.rows.map((row) => row.id))
+  if (!(await add())) return
+  const added = database.value?.rows.find((row) => !before.has(row.id))
+  if (added) await focusCell(added.id, column)
 }
 
 /** Adds a row right below another, the cursor in its first cell. */
-async function insertBelow(rowId: string) {
-  const before = new Set(database.value?.rows.map((row) => row.id))
-  if (!(await addRow(rowId))) return
-  const added = database.value?.rows.find((row) => !before.has(row.id))
-  if (added) await focusCell(added.id, 0)
-}
+const insertBelow = (rowId: string) => addAndFocus(() => addRow({ after: rowId }))
 
 /**
  * Moves a row one place up or down among the rows shown: before the one above it, after the
@@ -494,37 +489,105 @@ async function moveRowBy(rowId: string, by: -1 | 1, column: number) {
       icon: 'i-lucide-arrow-down-up',
       color: 'neutral',
     })
-    return
+    return void focusCell(rowId, column)
   }
   const shown = rows.value
-  const neighbour = shown[shown.findIndex((row) => row.id === rowId) + by]
-  if (!neighbour) return
+  const neighbour = shown[shownIndex(rowId) + by]
+  if (!neighbour) return void focusCell(rowId, column)
   const others = current.rows.map((row) => row.id).filter((other) => other !== rowId)
   const after = by === 1 ? neighbour.id : (others[others.indexOf(neighbour.id) - 1] ?? null)
   if (await moveRow(rowId, after)) await focusCell(rowId, column)
 }
 
-/** ⌘Enter in a cell adds a row below (the value is saved first), ⌥↑ / ⌥↓ move the row. */
-function onRowKey(event: KeyboardEvent, rowId: string) {
-  if (readonly.value || event.isComposing) return
-  const cell = (event.target as HTMLElement).closest('td')
-  const column = cell ? [...cell.parentElement!.children].indexOf(cell) : 0
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.shiftKey) {
-    event.preventDefault()
-    // The cell saves its value as it loses the focus: before the row is added (see useDatabase).
-    ;(event.target as HTMLElement).blur()
-    void insertBelow(rowId)
-  } else if (
-    (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
-    event.altKey &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey
-  ) {
-    event.preventDefault()
-    ;(event.target as HTMLElement).blur()
-    void moveRowBy(rowId, event.key === 'ArrowUp' ? -1 : 1, column)
+/** Deletes a row, without asking (⌘Z brings it back); with `column`, the cursor goes on. */
+async function removeRow(rowId: string, column?: number) {
+  const index = shownIndex(rowId)
+  if (!(await deleteRow(rowId)) || column === undefined) return
+  const next = rows.value[Math.min(index, rows.value.length - 1)]
+  if (next) await focusCell(next.id, column)
+  else selectBlock()
+}
+
+/** Tab / ⇧Tab: the next or previous cell, row after row; Tab in the last one adds a row. */
+function tabTo(rowId: string, column: number, by: -1 | 1) {
+  const columns = database.value?.columns.length ?? 0
+  const index = shownIndex(rowId) * columns + column + by
+  const row = rows.value[Math.floor(index / columns)]
+  if (index >= 0 && row) return void focusCell(row.id, index % columns, by === 1 ? 'start' : 'end')
+  if (by === 1 && !readonly.value) void insertBelow(rowId)
+}
+
+/**
+ * A cell's keys, caught before its field sees them (a choice opens its menu on ↑ / ↓, a date's
+ * part moves on Tab): arrows from cell to cell once their field has nothing left to do (see
+ * cellMove), out of the database past its first or last row; then the grid's keys (see
+ * gridAction). The cell left saves its value as it loses the focus, before a row changes
+ * (useDatabase runs changes in order).
+ */
+function onCellKey(event: KeyboardEvent, rowId: string) {
+  const target = event.target as HTMLElement
+  const cell = target.closest('td')
+  if (!cell) return
+  const column = [...cell.parentElement!.children].indexOf(cell)
+  const plain = !(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+  const direction = plain && !event.isComposing ? cellMove(event.key, fieldOf(target, cell)) : null
+  const action = direction ? null : gridAction(event)
+  // Esc: the cell puts its value back first (DatabaseCell), then onRowKey selects the block.
+  if (!direction && (!action || action === 'selectGrid')) return
+  // Enter is a text's, a date part's or a checkbox's to end; a menu's (choices, the calendar)
+  // opens it.
+  if (action === 'cellBelow') {
+    const kind = fieldOf(target, cell).kind
+    if (kind === 'control' && !(target instanceof HTMLInputElement)) return
   }
+  const changes = action !== 'nextCell' && action !== 'previousCell' && action !== 'cellBelow'
+  if (direction === null && changes && readonly.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (direction) {
+    const next = cellTowards(rowId, column, direction)
+    // Coming from below or the right, the caret lands at the end: further arrows keep going.
+    if (next) {
+      void focusCell(
+        next.rowId,
+        next.column,
+        direction === 'up' || direction === 'left' ? 'end' : 'start',
+      )
+    } else if (direction === 'up' || direction === 'down') leave(direction)
+    return
+  }
+  if (changes) target.blur()
+  switch (action) {
+    case 'nextCell':
+    case 'previousCell':
+      return tabTo(rowId, column, action === 'nextCell' ? 1 : -1)
+    case 'cellBelow': {
+      const below = rows.value[shownIndex(rowId) + 1]
+      if (below) void focusCell(below.id, column)
+      else leave('down')
+      return
+    }
+    case 'insertBelow':
+      return void insertBelow(rowId)
+    case 'insertAbove':
+      return void addAndFocus(() => addRow({ before: rowId }))
+    case 'moveUp':
+    case 'moveDown':
+      return void moveRowBy(rowId, action === 'moveUp' ? -1 : 1, column)
+    case 'duplicateUp':
+    case 'duplicateDown':
+      return void addAndFocus(
+        () => duplicateRow(rowId, action === 'duplicateUp' ? 'above' : 'below'),
+        column,
+      )
+    case 'deleteRow':
+      return void removeRow(rowId, column)
+  }
+}
+
+/** Esc in a cell, once the cell has put its value back: the database selected as a block. */
+function onRowKey(event: KeyboardEvent) {
+  if (!event.defaultPrevented && gridAction(event) === 'selectGrid') selectBlock()
 }
 
 const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.length)
@@ -537,6 +600,7 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
     :data-database-id="id"
     contenteditable="false"
     @pointerdown="touched = true"
+    @focusin="touched = true"
     data-testid="database"
   >
     <div
@@ -659,8 +723,8 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
                   :key="row.id"
                   :data-row-id="row.id"
                   data-testid="database-row"
-                  @keydown.capture="onCellArrow($event, row.id)"
-                  @keydown="onRowKey($event, row.id)"
+                  @keydown.capture="onCellKey($event, row.id)"
+                  @keydown="onRowKey"
                 >
                   <td v-for="(column, index) in database.columns" :key="column.id">
                     <DatabaseCell
@@ -679,6 +743,7 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
                         color="neutral"
                         variant="ghost"
                         class="p-0.5"
+                        tabindex="-1"
                         aria-label="Insert a row below"
                         :title="`Insert a row below (${keysText('⌘↵')})`"
                         @click="insertBelow(row.id)"
@@ -689,8 +754,9 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
                         color="neutral"
                         variant="ghost"
                         class="p-0.5"
+                        tabindex="-1"
                         aria-label="Delete the row"
-                        title="Delete the row"
+                        :title="`Delete the row (${keysText('⌘⇧K')})`"
                         @click="removeRow(row.id)"
                       />
                     </div>
@@ -719,7 +785,7 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
           size="xs"
           color="neutral"
           variant="ghost"
-          @click="addRow(database.rows.at(-1)?.id)"
+          @click="addRow()"
         />
         <span v-if="hidden" class="ms-auto">{{ hidden }} hidden by the filters</span>
       </div>

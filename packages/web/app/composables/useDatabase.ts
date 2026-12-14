@@ -16,6 +16,12 @@ import {
 } from '@tandem/shared'
 import { RecentCache } from '~/utils/recent-cache'
 
+/** Where a new row goes: after a row, before one, or last. */
+export interface RowPlace {
+  after?: string
+  before?: string
+}
+
 export interface ColumnChange {
   id?: string
   name: string
@@ -126,12 +132,33 @@ export function useDatabase(id: Ref<string>) {
       () => unwrap(api.databases[':id'].$patch({ param: param(), json: { filters } })),
       'Change the filters',
     )
-  const addRow = (after?: string) =>
+  /** Adds a row after row `after`, before row `before`, or last. */
+  const addRow = (place: RowPlace = {}) =>
     change(
       () =>
-        unwrap(api.databases[':id'].rows.$post({ param: param(), json: { after: after ?? null } })),
+        unwrap(
+          api.databases[':id'].rows.$post({
+            param: param(),
+            json: place.before ? { before: place.before } : { after: place.after ?? null },
+          }),
+        ),
       'Add a row',
     )
+  /**
+   * Adds a copy of a row below or above it. Its values are read once the changes before it
+   * are done (a value saved as its cell is left, just before).
+   */
+  const duplicateRow = (rowId: string, where: 'above' | 'below') =>
+    change(() => {
+      const row = database.value?.rows.find((r) => r.id === rowId)
+      if (!row) return Promise.reject(new Error('No such row'))
+      return unwrap(
+        api.databases[':id'].rows.$post({
+          param: param(),
+          json: { cells: row.cells, ...(where === 'below' ? { after: rowId } : { before: rowId }) },
+        }),
+      )
+    }, 'Duplicate a row')
   const setCell = (rowId: string, columnId: string, value: CellValue) =>
     change(
       () =>
@@ -186,6 +213,7 @@ export function useDatabase(id: Ref<string>) {
     setSort,
     setFilters,
     addRow,
+    duplicateRow,
     setCell,
     moveRow,
     deleteRow,
