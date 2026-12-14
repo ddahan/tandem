@@ -69,15 +69,15 @@ async function pageDescription(tabId) {
 var MAX_ICON_BYTES = 256 * 1024;
 var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 async function faviconDataUrl(pageUrl, tabIcon, fetcher = fetch) {
-  if (tabIcon?.startsWith("data:image/")) return tabIcon;
-  const source = chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=64`);
+  const source = tabIcon?.startsWith("data:image/") ? tabIcon : chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=64`);
   try {
     const response = await fetcher(source);
     const blob = await response.blob();
     if (!response.ok || blob.size > MAX_ICON_BYTES) return;
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const png = PNG_SIGNATURE.every((byte, i) => bytes[i] === byte);
-    const type = blob.type.startsWith("image/") ? blob.type : png ? "image/png" : void 0;
+    const given = blob.type.split(";")[0].trim();
+    const type = given.startsWith("image/") ? given : png ? "image/png" : void 0;
     if (!type) return;
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -162,7 +162,7 @@ function createTandem(address, fetcher = fetch) {
     search: (query, limit = 6) => request(
       `/api/bookmarks/search?q=${encodeURIComponent(query)}&limit=${limit}`
     ),
-    /** A new bookmark, its card at the start of the inbox note ("Unsorted" in Tandem). */
+    /** A new bookmark, its card at the end of the inbox note ("Unsorted" in Tandem). */
     create: (fields) => save2("/api/bookmarks", "POST", { ...fields, inbox: true }),
     update: (id, fields) => save2(`/api/bookmarks/${encodeURIComponent(id)}`, "PATCH", fields),
     /** Imports a browser's tree into Tandem's inbox note (see import.ts). */

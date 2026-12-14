@@ -8554,7 +8554,7 @@ function taskCounts(markdown) {
 var EXTENSION_ID = "kmecpgdldjmbehndpobipnndopjdgkci";
 var EXTENSION_ORIGIN = `chrome-extension://${EXTENSION_ID}`;
 var BOOKMARKS_OFF = "bookmarks_off";
-var BOOKMARK_INBOX_TITLE = "Bookmarks";
+var BOOKMARK_INBOX_TITLE = "Unsorted";
 var BOOKMARK_IMPORT_MAX = 2e4;
 var BOOKMARK_TITLE_MAX = 300;
 var BOOKMARK_DESCRIPTION_MAX = 1e3;
@@ -8838,8 +8838,8 @@ Databases (tables kept in Tandem; a note shows one with a \`\`\`database block)
 Bookmarks (links kept in Tandem, one per page; a note shows one with a \`\`\`bookmark block)
   bookmarks [query\u2026]            all bookmarks (unsorted ones marked), or those matching a query
   bookmark-add <web address>    bookmark a page (title and description read from it unless
-                                given: --title, --description), its card at the start of the
-                                inbox note ("Unsorted"), or at the end of --note <note>; a page
+                                given: --title, --description), its card at the end of the
+                                inbox note ("Unsorted") or of --note <note>; a page
                                 already bookmarked keeps its bookmark, its card put there
   bookmark-set <bookmark> [new address]
                                 change it (--title, --description)
@@ -33373,7 +33373,7 @@ function importNodes(nodes2) {
 var countNodes = (nodes2) => nodes2.reduce((sum, node2) => sum + 1 + countNodes(node2.children ?? []), 0);
 var bookmarkInput = external_exports.object({
   ...bookmarkFields,
-  /** Its card at the start of the inbox note (the extension's), or at the end of a note. */
+  /** Its card at the end of the inbox note (the extension's) or of a note. */
   inbox: external_exports.boolean().optional(),
   noteId: external_exports.string().optional()
 });
@@ -33427,6 +33427,8 @@ function createApi(vault, options = {}) {
         title: external_exports.string().default("Untitled"),
         content: external_exports.string().optional(),
         tags: external_exports.array(external_exports.string()).optional(),
+        /** First in its folder (the tree's "+"), instead of last. */
+        first: external_exports.boolean().optional(),
         /** An empty folder (Finder's New Folder): writing in it makes it a page. */
         folder: external_exports.boolean().optional()
       })
@@ -44873,7 +44875,7 @@ ${items.filter((item) => item.date === d).map(agendaLine).join("\n")}`
     "add_bookmark",
     {
       title: "Add a bookmark",
-      description: 'Bookmarks a web page (its title, description and favicon read from it when not given), its card at the start of the inbox note ("Unsorted"), or at the end of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
+      description: 'Bookmarks a web page (its title, description and favicon read from it when not given), its card at the end of the inbox note ("Unsorted") or of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
       inputSchema: {
         url: external_exports.string(),
         title: external_exports.string().optional(),
@@ -61392,6 +61394,10 @@ var Vault = class {
       const dir = await this.dirOfParent(input2.parentId ?? null);
       const name = uniqueName(sanitizeTitle(input2.title), "", await this.takenNames(dir));
       const row = await this.insertPage(dir, name, input2.content ?? "", input2.author);
+      if (input2.first) {
+        row.position = await this.firstPosition(dir, row.id) - 1;
+        await this.db.update(nodes).set({ position: row.position }).where(eq(nodes.id, row.id));
+      }
       if (input2.tags?.length) await this.writeTags(row.id, input2.tags);
       this.changed({ type: "tree" });
       return this.nodeOf(row);
@@ -61761,7 +61767,7 @@ var Vault = class {
     return previewPage(this.fetcher, url2);
   }
   /**
-   * A new bookmark, its card put in the inbox note (at its start) or at the end of a note when
+   * A new bookmark, its card put at the end of the inbox note or of another note when
    * asked (`place`; otherwise the editor puts it where it is typed). A page already bookmarked
    * isn't made again: its bookmark is used (`created` false), its card put there all the same
    * unless that note shows it. What isn't given is read from its page: its favicon (the
@@ -61992,7 +61998,7 @@ var Vault = class {
 `;
           if (nodeId) {
             const dir = await this.dirOfParent(nodeId);
-            const name = uniqueName(BOOKMARK_INBOX_TITLE, "", await this.takenNames(dir));
+            const name = uniqueName("Bookmarks", "", await this.takenNames(dir));
             await this.insertPage(dir, name, markdown, author);
             result.pages++;
           } else {
@@ -62092,7 +62098,7 @@ var Vault = class {
     const row = await this.db.select().from(nodes).where(eq(nodes.id, bookmarkInbox)).get();
     return row?.kind === "page" ? this.freshPage(row.id) : null;
   }
-  /** The inbox note, made at the top (and remembered) when there is none. */
+  /** The inbox note ("Unsorted"), made at the top level (and remembered) when there is none. */
   async inboxRowOrNew(author) {
     const found = await this.inboxRow();
     if (found) return found;
@@ -62113,18 +62119,7 @@ var Vault = class {
     const row = place.inbox ? await this.inboxRowOrNew(author) : await this.writablePage(place.noteId, author);
     const content = row.content ?? "";
     if (bookmarkIdsIn(content).includes(id)) return false;
-    const block = bookmarkBlock(id);
-    if (place.inbox) {
-      const rest2 = content.replace(/^\n+/, "");
-      await this.saveInternal(row, rest2 ? `${block}
-
-${rest2}` : `${block}
-`, author, {
-        write: true
-      });
-    } else {
-      await this.appendInternal(row, block, author);
-    }
+    await this.appendInternal(row, bookmarkBlock(id), author);
     return true;
   }
   /** A bookmark folder of before migration 0007 as a page folder under `parentId` (see above). */
@@ -62637,6 +62632,16 @@ ${rest2}` : `${block}
     } catch {
     }
     return names;
+  }
+  /** The lowest position among `dir`'s direct children but `except` (0 when it has none). */
+  async firstPosition(dir, except2) {
+    const prefix = dir ? `${dir}/` : "";
+    const row = await this.db.select({ min: sql`min(${nodes.position})` }).from(nodes).where(
+      sql`substr(${nodes.path}, 1, ${prefix.length}) = ${prefix}
+          AND instr(substr(${nodes.path}, ${prefix.length + 1}), '/') = 0
+          AND ${nodes.id} != ${except2}`
+    ).get();
+    return row?.min ?? 0;
   }
   async nextPosition(dir) {
     const prefix = dir ? `${dir}/` : "";

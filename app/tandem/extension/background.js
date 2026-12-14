@@ -131,7 +131,7 @@ function createTandem(address, fetcher = fetch) {
     search: (query, limit = 6) => request(
       `/api/bookmarks/search?q=${encodeURIComponent(query)}&limit=${limit}`
     ),
-    /** A new bookmark, its card at the start of the inbox note ("Unsorted" in Tandem). */
+    /** A new bookmark, its card at the end of the inbox note ("Unsorted" in Tandem). */
     create: (fields) => save2("/api/bookmarks", "POST", { ...fields, inbox: true }),
     update: (id, fields) => save2(`/api/bookmarks/${encodeURIComponent(id)}`, "PATCH", fields),
     /** Imports a browser's tree into Tandem's inbox note (see import.ts). */
