@@ -33673,7 +33673,11 @@ function createApi(vault, options = {}) {
     zValidator2("param", idParam),
     zValidator2(
       "json",
-      external_exports.object({ cells: cells.optional(), after: external_exports.string().nullable().optional() })
+      external_exports.object({
+        cells: cells.optional(),
+        after: external_exports.string().nullable().optional(),
+        before: external_exports.string().optional()
+      })
     ),
     async (c) => c.json(await vault.addDatabaseRow(c.req.valid("param").id, c.req.valid("json")), 201)
   ).patch(
@@ -60645,7 +60649,7 @@ var DatabaseStore = class {
     await this.db.update(databases).set(changes).where(eq(databases.id, id));
     return this.get(id);
   }
-  /** A row (after row `after`, or last), with `cells` by column id. */
+  /** A row (after row `after`, before row `before`, or last), with `cells` by column id. */
   async addRow(id, input2 = {}) {
     const record2 = await this.record(id);
     const columns = JSON.parse(record2.columns);
@@ -60656,6 +60660,12 @@ var DatabaseStore = class {
       if (index2 < 0) throw new NotFoundError("No such row");
       const next = rows[index2 + 1];
       position = next ? (rows[index2].position + next.position) / 2 : rows[index2].position + 1;
+    } else if (input2.before) {
+      const index2 = rows.findIndex((row) => row.id === input2.before);
+      if (index2 < 0) throw new NotFoundError("No such row");
+      const previous = rows[index2 - 1];
+      const { position: at } = rows[index2];
+      position = previous ? (previous.position + at) / 2 : at - 1;
     }
     const now = this.now();
     await this.db.insert(databaseRows).values({
