@@ -12,13 +12,11 @@ import { DELETE_FOREVER, DELETE_MANY_FOREVER, type TreeItem } from '~/composable
 import { TREE_ROW, type DropZone } from '~/utils/tree-row'
 import { actedOn, clickRow, emptySelection, shownIds } from '~/utils/tree-selection'
 import { focusedItems, reveal, setByHand } from '~/utils/tree-view'
-import { BOOKMARK_DRAG_TYPE, BOOKMARK_FROM_TYPE } from '~/editor/bookmark'
 import { NODES_DRAG_TYPE } from '~/composables/useFavorites'
 import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
 import { NODE_ICONS } from '~/composables/useTree'
 
 const tree = useTree()
-const bookmarks = useBookmarks()
 const route = useRoute()
 const showError = useApiErrorToast()
 const { settings } = useSettings()
@@ -33,7 +31,7 @@ const newPageKeys = computed(() => (appWindow.value ? ['meta', 'n'] : ['meta', '
 const expanded = useLocalStorage<string[]>('tandem-tree-expanded', [])
 // The folders of `expanded` the tree opened itself (to show the page open): see utils/tree-view.
 const revealed = useLocalStorage<string[]>('tandem-tree-revealed', [])
-// The Pages section folds, as Favorites and Unsorted (remembered); making a page unfolds it.
+// The Pages section folds, as Favorites (remembered); making a page unfolds it.
 const sectionOpen = useLocalStorage('tandem-pages-open', true)
 const currentId = computed(() => (route.name === 'notes-id' ? String(route.params.id) : null))
 /** The tree's area: while the focus is in it, the folders it opened stay open. */
@@ -453,14 +451,17 @@ async function createInside(item: TreeItem | null) {
   focusWillMove()
   sectionOpen.value = true
   if (item) openByHand(item.id)
-  await tree.createPage(item?.id ?? null)
+  await tree.createPage(item?.id ?? null, undefined, true)
 }
 
-/** The "+" above the tree (and its menu): a page at the top, or in the folder focused on. */
+/**
+ * The "+" above the tree (and its menu): a page at the top level, or in the folder focused on;
+ * first there, as a row's "+" puts it first inside.
+ */
 async function createHere() {
   focusWillMove()
   sectionOpen.value = true
-  await tree.createPage(focusId.value)
+  await tree.createPage(focusId.value, undefined, true)
 }
 
 function menu(item: TreeItem): DropdownMenuItem[][] {
@@ -625,10 +626,13 @@ function favoriteItems(ids: string[]): DropdownMenuItem[] {
   ]
 }
 
-/** Downloads a bookmarks file of the page and what is under it (the server writes it). */
-function exportBookmarks(id: string) {
+/**
+ * Downloads a bookmarks file Chrome imports, the pages as its folders (the server writes it): of
+ * a page and what is under it, or of all pages.
+ */
+function exportBookmarks(id: string | null) {
   const link = document.createElement('a')
-  link.href = `/api/bookmarks/export?note=${encodeURIComponent(id)}`
+  link.href = id ? `/api/bookmarks/export?note=${encodeURIComponent(id)}` : '/api/bookmarks/export'
   link.download = ''
   link.click()
 }
@@ -707,6 +711,15 @@ const rootMenu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
+  ...(settings.value.bookmarks
+    ? [
+        {
+          label: 'Export all bookmarks for Chrome',
+          icon: 'i-lucide-download',
+          onSelect: () => exportBookmarks(null),
+        },
+      ]
+    : []),
 ])
 
 // A right-click opens the menu of the row under the pointer (the root menu elsewhere), or the
@@ -757,11 +770,6 @@ function canDrop(targetId: string): boolean {
   return dragged.value.length > 0 && !dragged.value.some((id) => tree.isWithin(targetId, id))
 }
 
-/** A bookmark dragged from Unsorted (or a side panel): dropped on a page, its card goes there. */
-function draggingBookmark(event: DragEvent) {
-  return !!event.dataTransfer?.types.includes(BOOKMARK_DRAG_TYPE)
-}
-
 /** Files dragged from a note's Files: dropped on a page, they move there (⌥: copied). */
 function draggingFiles(event: DragEvent) {
   return !!event.dataTransfer?.types.includes(FILES_DRAG_TYPE)
@@ -788,11 +796,6 @@ function onDragOver(event: DragEvent, item: TreeItem) {
     dropTarget.value = { id: item.id, zone: 'inside' }
     return
   }
-  if (draggingBookmark(event)) {
-    event.preventDefault()
-    dropTarget.value = { id: item.id, zone: 'inside' }
-    return
-  }
   if (!canDrop(item.id)) return
   event.preventDefault()
   dropTarget.value = { id: item.id, zone: zoneOf(event) }
@@ -803,13 +806,6 @@ async function onDrop(event: DragEvent, item: TreeItem) {
   if (draggingFiles(event)) {
     reset()
     await dropFiles(event, item)
-    return
-  }
-  if (draggingBookmark(event)) {
-    reset()
-    const id = event.dataTransfer!.getData(BOOKMARK_DRAG_TYPE)
-    const from = event.dataTransfer!.getData(BOOKMARK_FROM_TYPE) || null
-    await bookmarks.moveCard(id, from, item.id).catch(showError)
     return
   }
   const ids = dragged.value

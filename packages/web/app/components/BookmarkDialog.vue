@@ -3,7 +3,8 @@
 // Its name and description are read from its page once its address is typed (the server
 // fetches it), unless already filled. A page already bookmarked says so: its bookmark is used
 // (one per page), its card shown where this one was asked for. `inbox`: its card goes at the
-// start of the inbox note (Unsorted's "+"); otherwise the caller puts it (a note's `/bookmark`).
+// end of the inbox note (the palette's New bookmark); otherwise the caller puts it (a note's
+// `/bookmark`).
 import type { Bookmark } from '@tandem/shared'
 
 const props = defineProps<{ url?: string; inbox?: boolean }>()

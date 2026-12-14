@@ -1,10 +1,10 @@
-// Bookmarks (see @tandem/shared's bookmarks.ts), shared by the sidebar's Unsorted, the cards in
-// notes, the side panel and the search palette. All of them are loaded at once (a few thousand
-// at most), with the inbox note's (`unsorted`), and kept current by the layout (`follow`): an
+// Bookmarks (see @tandem/shared's bookmarks.ts), shared by the cards in notes, the side panel
+// and the search palette. All of them are loaded at once (a few thousand at most), and kept
+// current by the layout (`follow`): an
 // agent, the extension, another window or a note's cards change them. Making and editing them
 // are steps of the undo history (useUndo); deleting isn't (it removes their cards from notes
 // too): it asks first.
-import type { Bookmark, UnsortedBookmarks } from '@tandem/shared'
+import type { Bookmark } from '@tandem/shared'
 import { announce } from '~/composables/useServerEvents'
 
 /**
@@ -32,10 +32,6 @@ export function usesLabel(bookmark: Pick<Bookmark, 'uses'>): string | null {
 
 export function useBookmarks() {
   const list = useState<Bookmark[]>('bookmarks:list', () => [])
-  const unsorted = useState<UnsortedBookmarks>('bookmarks:unsorted', () => ({
-    noteId: null,
-    bookmarks: [],
-  }))
   const loaded = useState('bookmarks:loaded', () => false)
   const api = useApi()
   const undoHistory = useUndo()
@@ -44,12 +40,7 @@ export function useBookmarks() {
 
   async function load() {
     try {
-      const [all, inbox] = await Promise.all([
-        unwrap(api.bookmarks.$get()),
-        unwrap(api.bookmarks.unsorted.$get()),
-      ])
-      list.value = all
-      unsorted.value = inbox
+      list.value = await unwrap(api.bookmarks.$get())
       loaded.value = true
     } catch {
       // Kept as they were: the next change reloads them.
@@ -75,7 +66,7 @@ export function useBookmarks() {
   }
 
   /**
-   * A new bookmark (with `inbox`, its card at the start of the inbox note). A page already
+   * A new bookmark (with `inbox`, its card at the end of the inbox note). A page already
    * bookmarked gives its bookmark (`created` false): nothing to undo then.
    */
   async function create(fields: BookmarkFields & { inbox?: boolean }) {
@@ -129,30 +120,6 @@ export function useBookmarks() {
     return result
   }
 
-  /** Takes its cards out of a note (moved into another one), shown at once in Unsorted. */
-  async function removeCards(id: string, noteId: string) {
-    if (unsorted.value.noteId === noteId) {
-      const rest = unsorted.value.bookmarks.filter((bookmark) => bookmark.id !== id)
-      unsorted.value = { noteId, bookmarks: rest }
-    }
-    await unwrap(api.bookmarks[':id'].cards[':noteId'].$delete({ param: { id, noteId } }))
-    announce({ type: 'cards-changed', id: noteId })
-    void load()
-  }
-
-  /**
-   * Puts its card at the end of a note (`to`: dropped on it in the pages' tree), and takes it out
-   * of `from` (Unsorted's inbox), unless that is the same note.
-   */
-  async function moveCard(id: string, from: string | null, to: string) {
-    const bookmark = byId.value.get(id)
-    if (!bookmark) return
-    await unwrap(api.bookmarks.$post({ json: { url: bookmark.url, noteId: to } }))
-    announce({ type: 'cards-changed', id: to })
-    if (from && from !== to) await removeCards(id, from)
-    else void load()
-  }
-
   /** The pages showing a bookmark. */
   async function refs(id: string) {
     return unwrap(api.bookmarks[':id'].refs.$get({ param: { id } }))
@@ -160,7 +127,6 @@ export function useBookmarks() {
 
   return {
     list,
-    unsorted,
     loaded,
     byId,
     load,
@@ -168,8 +134,6 @@ export function useBookmarks() {
     create,
     update,
     remove,
-    removeCards,
-    moveCard,
     refs,
   }
 }

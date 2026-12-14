@@ -5,8 +5,8 @@
 //   id: Kx3fq9P2mZ0a
 //   ```
 //
-// Bookmarks saved from the browser go into the inbox note (`Settings.bookmarkInbox`), shown as
-// "Unsorted" in the sidebar, until they are moved into other notes.
+// Bookmarks saved from the browser go at the end of the inbox note (`Settings.bookmarkInbox`,
+// "Unsorted" when it is made), until they are moved into other notes.
 // Their rules, shared by the server, the web app, the CLI and the browser extension.
 
 /** Tandem's Chrome extension: its id is fixed by the public key in its manifest. */
@@ -16,8 +16,11 @@ export const EXTENSION_ORIGIN = `chrome-extension://${EXTENSION_ID}`
 /** The error code of a bookmark request from the extension while bookmarks are off. */
 export const BOOKMARKS_OFF = 'bookmarks_off'
 
-/** The title of the inbox note, made at the top when bookmarks need one and there is none. */
-export const BOOKMARK_INBOX_TITLE = 'Bookmarks'
+/**
+ * The title of the inbox note, made at the top level when bookmarks need one and there is none:
+ * a note as any other, where new bookmarks' cards go at the end.
+ */
+export const BOOKMARK_INBOX_TITLE = 'Unsorted'
 
 /** A bookmark: a web page saved, shown as cards in notes. */
 export interface Bookmark {

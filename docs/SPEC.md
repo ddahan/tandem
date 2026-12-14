@@ -608,7 +608,7 @@ why). Docs › Backups explains it all to people; this is the behavior.
 ## Bookmarks
 
 - Links to websites, kept in Tandem instead of the browser: optional (Settings › Features, off
-  by default). Off, Unsorted, the side panel's Bookmarks section and `/bookmark` go, and the
+  by default). Off, the side panel's Bookmarks section and `/bookmark` go, and the
   extension says so; cards already in notes still show, and agents still use them.
 - **Part of the notes**: bookmarks have no folders of their own. A theme's note holds its
   websites as cards, with its text, files and databases: the notes showing them (and their
@@ -621,18 +621,12 @@ why). Docs › Backups explains it all to people; this is the behavior.
   `#fragment` or a final `/`) isn't saved again: its bookmark is used, its card shown where
   the new one was asked for. Shown in several notes, a card says "Used 3 times" (nothing for
   one). Changing a bookmark's address to another one's is refused, naming that one.
-- **Unsorted** (the sidebar, right after the pages; they scroll together; open or folded is
-  remembered): the bookmarks still to sort, those the **inbox note** shows, in its order, with
-  their count. Bookmarks saved from Chrome, imported, or made with Unsorted's "+" go at the
-  start of the inbox note (`Bookmarks` at the top, made when one is first needed, and again
-  if it was deleted; it is a note as any other, which can be renamed or moved). Its title
-  opens the inbox note. A click on a bookmark **edits** it in a popover next to its row, a
-  double click or ↵ opens its website in a new browser tab (from the installed app, in the
-  default browser); its menu (⋯ or a right click): open the website, edit, copy the address,
-  delete. Dragged into a note, its card goes where it's dropped; dragged onto a page of the
-  tree, at that page's end; either way it leaves the inbox note (sorted). A right click on the
-  section: New bookmark, Open the inbox note, Export all for Chrome. Empty, it says where
-  bookmarks come from.
+- **The inbox note** (`Unsorted`, made at the top level when one is first needed, and again
+  if it was deleted): a note as any other, which can hold anything, be renamed or moved.
+  Bookmarks saved from Chrome, imported, or made with the palette's New bookmark go at its
+  end; sorting one is moving its card into another note (cut and paste). No section of the
+  sidebar lists them: the note itself shows them. Agents call the bookmarks it shows
+  "unsorted".
 - **Bookmarks** (the side panel's Items, between Files and Databases): the note's bookmark
   cards, in order (favicon, name, site, "Used 3 times"; a pencil, on hover, edits it), then its
   links to websites in the text (`[text](https://…)`, `<https://…>`, bare addresses; each
@@ -640,7 +634,7 @@ why). Docs › Backups explains it all to people; this is the behavior.
   saved. A click scrolls to one in the note, a double click or ↵ opens its website. Read from
   the note's Markdown, only while the Items tab shows.
 - **Edited where it shows**, never on a page of its own (no tab, no address in the app): its
-  card in a note becomes its fields ("Edit bookmark" in its menu), and a row (Unsorted, the side
+  card in a note becomes its fields ("Edit bookmark" in its menu), and a row (the side
   panel's Items) opens them in a popover next to it. The fields: its icon, name (focused),
   address (an address already saved is refused, naming its bookmark) and description, each
   saved when left; its site and dates; the pages showing its card, as links; Open website,
@@ -669,8 +663,9 @@ why). Docs › Backups explains it all to people; this is the behavior.
 - **Chrome extension** (`packages/extension`, shipped in the installed app's folder and loaded
   unpacked: Docs › Browser Extension). Its button (or ⌥⇧D) opens a popup with the page's name (its
   title), address and description (its meta tags; the field grows with the text), Cancel and
-  Create; its favicon is the browser's. No note to pick: new bookmarks go to Unsorted, sorted
-  in the app. Create closes the popup at once and the button shows ✓; the save goes on behind
+  Create; its favicon is the browser's (a favicon Tandem can't take is left out rather than
+  failing the save). No note to pick: new bookmarks go at the end of the inbox note, sorted in
+  the app. Create closes the popup at once and the button shows ✓; the save goes on behind
   (a failure turns the ✓ into a red ! that says why). A page already in Tandem shows "Already
   in Tandem", in how many notes, and edits its bookmark (Save, the same way), and the button
   shows ✓ on it. In the address bar, `tb` then Tab searches the bookmarks; ↵ opens one. Tandem
@@ -687,8 +682,8 @@ why). Docs › Backups explains it all to people; this is the behavior.
   is what isn't a web page (bookmarklets, `chrome://`), so importing again only adds what is
   new; the options say how many were imported, already there, left out. Chrome's bookmarks
   aren't changed. At most 20 000 at once.
-- **Exporting for Chrome** (a right click on Unsorted, "Export all for Chrome"; on a page of the
-  tree, "Export bookmarks for Chrome": that page with what is under it): a browser's bookmarks
+- **Exporting for Chrome** (a right click below the pages of the tree, "Export all bookmarks
+  for Chrome"; on a page of the tree, "Export bookmarks for Chrome": that page with what is under it): a browser's bookmarks
   file (`tandem-bookmarks-<date>.html`, the HTML format every browser imports; in Chrome:
   Settings › Import bookmarks and settings › Bookmarks HTML file). The pages are its folders,
   each with its cards (in order) then its child pages; pages without any card in them are left
@@ -698,7 +693,7 @@ why). Docs › Backups explains it all to people; this is the behavior.
   once, when the app starts after the update, each folder becomes a page folder where it was
   (a page or folder of that name there is used instead), with its icon, and the bookmarks it
   held that no note showed go into a new `Bookmarks` page inside it, in their order. Those at
-  the top (in no folder) go into the inbox note: Unsorted. The rest (moving them into notes,
+  the top (in no folder) go into the inbox note. The rest (moving them into notes,
   removing the folders) is the owner's.
 - Safari may come later.
 
@@ -738,7 +733,7 @@ changes changes for all of them (and here).
 
 ## Interface
 
-- Nuxt UI Dashboard layout: sidebar (search, Today when daily notes are on, Favorites when on, tree, Unsorted when bookmarks are on; TODOs and Trash when on, Settings and Docs at the
+- Nuxt UI Dashboard layout: sidebar (search, Today when daily notes are on, Favorites when on, tree; TODOs and Trash when on, Settings and Docs at the
   bottom, then the app's version, the open note's save status ("Saving…", "Saved just now"; its icon alone, the text in a tooltip, when the sidebar is collapsed) and collapse; the logo leads Home), one bar above the page (the tabs, and the page's actions: for a note its modes (Edit, Markdown, Authorship, History), side panel
   and ⋯), editor,
   collapsible right panel (Calendar when daily notes are on, Headings, Items: icon tabs named
@@ -792,7 +787,7 @@ changes changes for all of them (and here).
   - Closing: the tab's × (on the active tab and on hover), a middle click, ⌘W (in the installed app; with no tab open, ⌘W closes Tandem, the browser asking first), or the tab's
     menu (a right-click: Close, Close others, Close to the right, Close all; Keep open for the
     preview; Copy path for a note). Closing the active tab shows the tab used most recently;
-    closing the last one shows Home. ⌘⇧T reopens closed tabs, last first (up to 20). ⌘N (and ⌥⌘N) makes a new page next to the open one: the same parent, right after it (a folder too: inside is the row menu's "New page inside"); with no note open, at the top level. ⌘T opens today's note with daily notes on, and makes a new page like ⌘N with them off. The sidebar's "+" and Home's button make one at the top level. In a browser tab, ⌘W, ⌘N, ⌘T and ⌘⇧T stay the browser's.
+    closing the last one shows Home. ⌘⇧T reopens closed tabs, last first (up to 20). ⌘N (and ⌥⌘N) makes a new page next to the open one: the same parent, right after it (a folder too: inside is the row menu's "New page inside"); with no note open, at the top level. ⌘T opens today's note with daily notes on, and makes a new page like ⌘N with them off. The sidebar's "+" makes one first at the top level (or in the folder the tree is focused on), a row's "+" (and "New page inside") first inside it; Home's button makes one last at the top level. In a browser tab, ⌘W, ⌘N, ⌘T and ⌘⇧T stay the browser's.
   - ⌃⌘→ / ⌃⌘← go to the next or previous tab (wrapping around), always (on a Mac: elsewhere
     it would be the system's Win+Ctrl); ⌥⌘→ / ⌥⌘← too, except on a day's note, where they go to the next or previous day; ⌃1…⌃8 to that tab and ⌃9 to
     the last one (⌘1…9 belong to the browser). Tabs are dragged to reorder them,
@@ -824,7 +819,7 @@ changes changes for all of them (and here).
   previous, match case, replace and replace all. The current match is always scrolled into view
   (a third down the note), however far it is. ⌘⇧F opens the search across all notes, with the
   selected text.
-- Pages tree and Unsorted: a row's title takes its whole width (cut with an ellipsis when
+- Pages tree: a row's title takes its whole width (cut with an ellipsis when
   too long); its buttons (menu, new page inside) show on hover or focus, over the title's end,
   which fades out under them, as a tab's ×.
 - Pages tree from the keyboard: arrows to move and expand (↑ ↓ preview the page reached, as a

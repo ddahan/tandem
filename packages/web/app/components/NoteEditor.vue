@@ -344,12 +344,7 @@ const extensions = createExtensions({
     return Database.extend({ addNodeView: () => VueNodeViewRenderer(DatabaseView) })
   }
   if (extension.name === Bookmark.name) {
-    // Dropped here from another note (Unsorted's inbox): it leaves that one.
-    return Bookmark.extend({ addNodeView: () => VueNodeViewRenderer(BookmarkView) }).configure({
-      onMoved: (id, from) => {
-        if (from !== props.noteId) void bookmarkStore.removeCards(id, from).catch(showError)
-      },
-    })
+    return Bookmark.extend({ addNodeView: () => VueNodeViewRenderer(BookmarkView) })
   }
   return extension
 })

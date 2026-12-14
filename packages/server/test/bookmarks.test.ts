@@ -207,7 +207,7 @@ describe('bookmarks', () => {
     expect(await vault.bookmarkRefs(a.id)).toHaveLength(0)
   })
 
-  it('puts new cards in the inbox note (made when needed), or at the end of a note', async () => {
+  it('puts new cards at the end of the inbox note (made when needed) or of a note', async () => {
     const { vault, dataDir } = await createTestVault()
     expect(await vault.unsortedBookmarks()).toEqual({ noteId: null, bookmarks: [] })
     // Nothing asked: no card anywhere (the editor puts it), and no inbox made.
@@ -216,22 +216,24 @@ describe('bookmarks', () => {
 
     const a = await add(vault, { url: 'https://a.com', title: 'A' }, undefined, { inbox: true })
     const inbox = (await vault.getSettings()).bookmarkInbox!
-    expect((await vault.getNode(inbox)).path).toBe('Bookmarks.md')
+    expect((await vault.getNode(inbox)).path).toBe('Unsorted.md')
     const b = await add(vault, { url: 'https://b.com', title: 'B' }, undefined, {
       inbox: true,
       author: 'claude',
     })
-    // The latest at the start.
-    expect(await readFile(join(dataDir, 'Bookmarks.md'), 'utf8')).toBe(
-      `${bookmarkBlock(b.id)}\n\n${bookmarkBlock(a.id)}\n`,
-    )
     expect((await vault.getNote(inbox)).lastAuthor).toBe('claude')
+    // The latest at the end, after anything written there (a note as any other).
+    await vault.appendContent(inbox, 'Read later:', 'claude')
+    const c0 = await add(vault, { url: 'https://c0.com', title: 'C0' }, undefined, { inbox: true })
+    expect(await readFile(join(dataDir, 'Unsorted.md'), 'utf8')).toBe(
+      `${bookmarkBlock(a.id)}\n\n${bookmarkBlock(b.id)}\n\nRead later:\n\n${bookmarkBlock(c0.id)}\n`,
+    )
     const unsorted = await vault.unsortedBookmarks()
     expect(unsorted.noteId).toBe(inbox)
-    expect(unsorted.bookmarks.map((x) => x.title)).toEqual(['B', 'A'])
+    expect(unsorted.bookmarks.map((x) => x.title)).toEqual(['A', 'B', 'C0'])
     // Already there: not twice.
     await vault.createBookmark({ url: 'https://a.com' }, undefined, { inbox: true })
-    expect((await vault.unsortedBookmarks()).bookmarks).toHaveLength(2)
+    expect((await vault.unsortedBookmarks()).bookmarks).toHaveLength(3)
 
     // Into a note: at its end, the page already saved used.
     const note = await vault.createPage({ title: 'Work', content: 'Text', author: OWNER })
@@ -243,7 +245,7 @@ describe('bookmarks', () => {
 
     // Sorted: out of the inbox, the bookmark kept.
     await vault.removeBookmarkCards(inbox, a.id, OWNER)
-    expect((await vault.unsortedBookmarks()).bookmarks.map((x) => x.title)).toEqual(['B'])
+    expect((await vault.unsortedBookmarks()).bookmarks.map((x) => x.title)).toEqual(['B', 'C0'])
     expect((await vault.getBookmark(a.id)).uses).toBe(1)
     // A note not showing it: unchanged.
     await vault.removeBookmarkCards(inbox, a.id, OWNER)
@@ -385,7 +387,7 @@ describe('bookmarks', () => {
     expect((await client.bookmarks[':id'].$get({ param: { id: bookmark.id } })).status).toBe(200)
     expect(
       await (await client.bookmarks[':id'].refs.$get({ param: { id: bookmark.id } })).json(),
-    ).toMatchObject([{ title: 'Bookmarks' }])
+    ).toMatchObject([{ title: 'Unsorted' }])
     // Its card taken out of the inbox note.
     const cards = client.bookmarks[':id'].cards[':noteId']
     const param = { id: bookmark.id, noteId: unsorted.noteId! }
@@ -479,7 +481,7 @@ describe('bookmarks', () => {
 
     const all = await vault.listBookmarks()
     const idOf = (title: string) => all.find((b) => b.title === title)!.id
-    expect(await readFile(join(dataDir, 'Bookmarks.md'), 'utf8')).toBe(
+    expect(await readFile(join(dataDir, 'Unsorted.md'), 'utf8')).toBe(
       [
         bookmarkBlock(idOf('Loose')),
         '## Bookmarks bar',
@@ -497,7 +499,7 @@ describe('bookmarks', () => {
     tree[1]!.children![3]!.children!.push({ title: 'Wiki', url: 'https://wiki.example.com' })
     expect(await send(tree)).toMatchObject({ bookmarks: 1, duplicates: 4 })
     const wiki = (await vault.listBookmarks()).find((b) => b.title === 'Wiki')!
-    const content = await readFile(join(dataDir, 'Bookmarks.md'), 'utf8')
+    const content = await readFile(join(dataDir, 'Unsorted.md'), 'utf8')
     expect(content.endsWith(`\n\n## Bookmarks bar / Work\n\n${bookmarkBlock(wiki.id)}\n`)).toBe(
       true,
     )
@@ -670,7 +672,7 @@ describe('bookmarks', () => {
       )
       expect(node('Empty/Bookmarks.md')).toBeUndefined()
       // Those at the top: still to sort.
-      expect(await readFile(join(dataDir, 'Bookmarks.md'), 'utf8')).toBe(`${bookmarkBlock('B1')}\n`)
+      expect(await readFile(join(dataDir, 'Unsorted.md'), 'utf8')).toBe(`${bookmarkBlock('B1')}\n`)
       const unsorted = await vault.unsortedBookmarks()
       expect(unsorted.bookmarks.map((b) => b.id)).toEqual(['B1'])
       // Once.

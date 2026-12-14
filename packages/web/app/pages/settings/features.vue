@@ -40,7 +40,7 @@ const features: {
     key: 'bookmarks',
     label: 'Bookmarks',
     description:
-      'Links to websites, shown in notes as cards (/bookmark) and in the side panel; saved from Chrome with Tandem’s extension into Unsorted, right after the pages, to sort into notes. Off, cards already in notes still show.',
+      'Links to websites, shown in notes as cards (/bookmark) and in the side panel; saved from Chrome with Tandem’s extension at the end of the Unsorted note, to sort into other notes. Off, cards already in notes still show.',
   },
   {
     key: 'daily',

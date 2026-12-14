@@ -223,7 +223,7 @@ const countNodes = (nodes: BookmarkImportNode[]): number =>
 
 const bookmarkInput = z.object({
   ...bookmarkFields,
-  /** Its card at the start of the inbox note (the extension's), or at the end of a note. */
+  /** Its card at the end of the inbox note (the extension's) or of a note. */
   inbox: z.boolean().optional(),
   noteId: z.string().optional(),
 })
@@ -309,6 +309,8 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
           title: z.string().default('Untitled'),
           content: z.string().optional(),
           tags: z.array(z.string()).optional(),
+          /** First in its folder (the tree's "+"), instead of last. */
+          first: z.boolean().optional(),
           /** An empty folder (Finder's New Folder): writing in it makes it a page. */
           folder: z.boolean().optional(),
         }),

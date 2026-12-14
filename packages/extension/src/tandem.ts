@@ -134,7 +134,7 @@ export function createTandem(address: string, fetcher: typeof fetch = fetch) {
       request<BookmarkSearchResult[]>(
         `/api/bookmarks/search?q=${encodeURIComponent(query)}&limit=${limit}`,
       ),
-    /** A new bookmark, its card at the start of the inbox note ("Unsorted" in Tandem). */
+    /** A new bookmark, its card at the end of the inbox note ("Unsorted" in Tandem). */
     create: (fields: BookmarkFields) => save('/api/bookmarks', 'POST', { ...fields, inbox: true }),
     update: (id: string, fields: Partial<BookmarkFields>) =>
       save(`/api/bookmarks/${encodeURIComponent(id)}`, 'PATCH', fields),

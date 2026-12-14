@@ -222,6 +222,22 @@ describe('renaming and moving', () => {
     expect(existsSync(join(dataDir, 'A'))).toBe(false)
     await expect(vault.move(b.id, { parentId: child.id }, OWNER)).rejects.toThrow(ValidationError)
   })
+
+  it('makes a page first in its folder when asked (the tree’s "+"), last otherwise', async () => {
+    const { vault } = await createTestVault()
+    const parent = await vault.createPage({ title: 'P', author: OWNER })
+    const order = async (parentId: string | null) =>
+      (await vault.tree())
+        .filter((n) => n.parentId === parentId)
+        .toSorted((x, y) => x.position - y.position)
+        .map((n) => n.title)
+    await vault.createPage({ parentId: parent.id, title: 'A', author: OWNER, first: true })
+    await vault.createPage({ parentId: parent.id, title: 'B', author: OWNER })
+    await vault.createPage({ parentId: parent.id, title: 'C', author: OWNER, first: true })
+    expect(await order(parent.id)).toEqual(['C', 'A', 'B'])
+    await vault.createPage({ title: 'Top', author: OWNER, first: true })
+    expect(await order(null)).toEqual(['Top', 'P'])
+  })
 })
 
 describe('trash', () => {

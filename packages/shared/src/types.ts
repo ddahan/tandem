@@ -231,8 +231,8 @@ export interface Settings {
   /** Bookmarks: links to websites, in the sidebar and in notes (shared/bookmarks.ts). */
   bookmarks: boolean
   /**
-   * The inbox note's id: where bookmarks saved from the browser (or imported) go, listed as
-   * "Unsorted" in the sidebar. Null until one is needed (then a "Bookmarks" note is made).
+   * The inbox note's id: where bookmarks saved from the browser (or imported) go, at its end.
+   * Null until one is needed (then an "Unsorted" note is made at the top level).
    */
   bookmarkInbox: string | null
   /** Daily notes: a note per day, reached from a calendar (shared/calendar.ts). */

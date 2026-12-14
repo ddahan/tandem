@@ -1,7 +1,7 @@
-// Bookmarks: part of the notes. Unsorted in the sidebar (the inbox note's, right after the pages),
-// a click shows one's page, cards in notes (/bookmark, a pasted address, or dragged from
-// Unsorted: moved), "Used N times", the side panel's Bookmarks tab, found by ⌘⇧F, exported for
-// Chrome, and deleted once confirmed, their cards with them.
+// Bookmarks: part of the notes. New ones at the end of the inbox note (Unsorted, a note as any
+// other; no sidebar section), edited next to the side panel's row or in their card, cards in
+// notes (/bookmark, a pasted address), "Used N times", the side panel's Bookmarks tab, found by
+// ⌘⇧F, exported for Chrome, and deleted once confirmed, their cards with them.
 import { readFile } from 'node:fs/promises'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { api, createNote, noteContent, openNote, waitSaved, focusEnd } from './helpers'
@@ -45,7 +45,7 @@ test.afterEach(async ({ request }) => {
   await api(request, 'PATCH', '/settings', { bookmarks: false })
 })
 
-test('Unsorted lists the inbox note’s bookmarks right after the pages, and edits one in place', async ({
+test('new bookmarks go at the end of the Unsorted note, edited next to their row', async ({
   page,
   request,
 }) => {
@@ -55,28 +55,43 @@ test('Unsorted lists the inbox note’s bookmarks right after the pages, and edi
     description: 'Worth a read',
     inbox: true,
   })
-  await addBookmark(request, { url: 'https://example.com/later', title: 'Later', inbox: true })
-  await page.goto('/')
-  const section = page.getByTestId('unsorted')
-  await expect(section).toBeVisible()
-  // Right after the pages, not at the bottom of the sidebar; the latest first, counted.
-  const pages = await page.getByTestId('tree-menu-area').boundingBox()
-  const box = await section.boundingBox()
-  expect(box!.y - (pages!.y + pages!.height)).toBeLessThan(40)
-  await expect(section.getByTestId('unsorted-count')).toHaveText('2')
-  await expect(section.locator('[data-unsorted-id]')).toHaveText(['Later', 'An article'])
+  const { noteId } = await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')
+  // A note as any other: what is written in it stays, the next bookmark goes after it.
+  await api(request, 'POST', `/notes/${noteId}/append`, { content: 'To read:' })
+  const later = await addBookmark(request, {
+    url: 'https://example.com/later',
+    title: 'Later',
+    inbox: true,
+  })
+  // (What earlier tests left in it before.)
+  expect(await noteContent(request, noteId!)).toMatch(
+    new RegExp(`${block(article.id)}\n\nTo read:\n\n${block(later.id)}\n$`),
+  )
+  await openNote(page, noteId!)
+  await expect(page.getByTestId('tree-Unsorted')).toBeVisible()
+  await expect(page.getByTestId('bookmark-card')).toHaveCount(2)
+  // No section of the sidebar lists them.
+  await expect(page.getByTestId('unsorted')).toHaveCount(0)
 
-  // A click edits it next to its row (no page of its own): its name, focused, saved with ↵.
-  await section.getByTestId('unsorted-An article').click()
+  // Edited next to its row in the side panel (no page of its own): its name, focused, saved
+  // with ↵.
+  const panel = await openSidePanel(page, 'Items')
+  const editRow = async (title: string) => {
+    await panel.getByTestId(`side-bookmark-${title}`).hover()
+    await panel
+      .getByTestId(`side-bookmark-${title}`)
+      .getByRole('button', { name: 'Edit bookmark', exact: true })
+      .click()
+  }
+  await editRow('An article')
   const fields = page.getByTestId('bookmark-fields')
   await expect(fields.getByTestId('bookmark-url-field')).toHaveValue('https://example.com/article')
-  await expect(fields.getByTestId('bookmark-pages')).toContainText('Bookmarks')
+  await expect(fields.getByTestId('bookmark-pages')).toContainText('Unsorted')
   await expect(fields.getByTestId('bookmark-title-field')).toBeFocused()
   await fields.getByTestId('bookmark-title-field').fill('An article, renamed')
   await fields.getByTestId('bookmark-title-field').press('Enter')
   await expect(fields).toHaveCount(0)
-  await expect(page).toHaveURL('/')
-  await section.getByTestId('unsorted-An article, renamed').click()
+  await editRow('An article, renamed')
   await fields.getByTestId('bookmark-description-field').fill('Read it twice')
   await fields.getByTestId('bookmark-done').click()
   await expect
@@ -84,67 +99,65 @@ test('Unsorted lists the inbox note’s bookmarks right after the pages, and edi
       api<Bookmark & { description: string }>(request, 'GET', `/bookmarks/${article.id}`),
     )
     .toMatchObject({ title: 'An article, renamed', description: 'Read it twice' })
-  await expect(section.getByTestId('unsorted-An article, renamed')).toBeVisible()
 
   // Esc puts a field back as it was.
-  await section.getByTestId('unsorted-An article, renamed').click()
+  await editRow('An article, renamed')
   await fields.getByTestId('bookmark-title-field').fill('Not this')
   await fields.getByTestId('bookmark-title-field').press('Escape')
   await expect(fields).toHaveCount(0)
-  await expect(section.getByTestId('unsorted-An article, renamed')).toBeVisible()
+  await expect(panel.getByTestId('side-bookmark-An article, renamed')).toBeVisible()
 
   // Another bookmark's address is refused, and the field goes back.
-  await section.getByTestId('unsorted-An article, renamed').click()
+  await editRow('An article, renamed')
   await fields.getByTestId('bookmark-url-field').fill('https://example.com/later')
   await fields.getByTestId('bookmark-url-field').press('Tab')
   await expect(page.getByText('Already bookmarked as “Later”', { exact: true })).toBeVisible()
   await expect(fields.getByTestId('bookmark-url-field')).toHaveValue('https://example.com/article')
 
-  // Deleted from there, once confirmed: its row goes.
+  // Deleted from there, once confirmed: its card and row go.
   await fields.getByRole('button', { name: 'Delete' }).click()
   await page.getByTestId('bookmark-delete-confirm').click()
   await expect(fields).toHaveCount(0)
-  await expect(section.locator('[data-unsorted-id]')).toHaveText(['Later'])
-
-  // Its title opens the inbox note; folded, it stays so; off, it goes.
-  await section.getByTestId('unsorted-title').click()
-  const { noteId } = await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')
-  await expect(page).toHaveURL(`/notes/${noteId}`)
-  await section.getByTestId('unsorted-toggle').click()
-  await page.reload()
-  await expect(section.getByTestId('unsorted-Later')).toBeHidden()
-  await section.getByTestId('unsorted-toggle').click()
-  await expect(section.getByTestId('unsorted-Later')).toBeVisible()
-  await api(request, 'PATCH', '/settings', { bookmarks: false })
-  await expect(section).toBeHidden()
+  await expect(page.getByTestId('bookmark-card')).toHaveCount(1)
+  await expect(panel.getByTestId('side-bookmark-An article, renamed')).toHaveCount(0)
 })
 
-test('makes a bookmark from Unsorted’s +; the same page again uses it', async ({
+test('makes a bookmark from the palette, at the end of Unsorted; the same page again uses it', async ({
   page,
   request,
 }) => {
   await page.goto('/')
-  const section = page.getByTestId('unsorted')
-  await section.getByTestId('unsorted-new').click()
+  const newBookmark = async () => {
+    await page
+      .getByRole('button', { name: /Search/ })
+      .first()
+      .click()
+    // A word only it has: the actions are sorted again as the search settles.
+    await page.getByPlaceholder(/Search notes/).fill('bookmark')
+    await page.getByRole('option', { name: /New bookmark/ }).click()
+  }
+  await newBookmark()
   // No web in the tests: the page can't be read, the name is typed.
   await page.getByTestId('bookmark-url').fill('tools.example.com')
   await page.getByTestId('bookmark-title').fill('Example tools')
   await page.getByTestId('bookmark-description').fill('Handy')
   await page.getByTestId('bookmark-save').click()
-  await expect(section.getByTestId('unsorted-Example tools')).toBeVisible()
+  const unsorted = async () =>
+    (await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')).bookmarks.map((b) => b.title)
+  await expect.poll(unsorted).toEqual(['Example tools'])
 
   // The same page again: it says so, and uses that one.
-  await section.getByTestId('unsorted-new').click()
+  await newBookmark()
   await page.getByTestId('bookmark-url').fill('https://tools.example.com/')
   await page.getByTestId('bookmark-url').blur()
   await expect(page.getByTestId('bookmark-duplicate')).toContainText('Example tools')
   await page.getByRole('button', { name: 'Use it' }).click()
   await expect(page.getByTestId('bookmark-duplicate')).toBeHidden()
   expect(await api<Bookmark[]>(request, 'GET', '/bookmarks')).toHaveLength(1)
-  await expect(section.locator('[data-unsorted-id]')).toHaveCount(1)
+  expect(await unsorted()).toEqual(['Example tools'])
 })
 
-test('right-clicking Unsorted exports for Chrome, the pages as folders; a page exports its own', async ({
+test('right-clicking below the pages exports all for Chrome, the pages as folders; a page its own', async ({
   page,
   request,
 }) => {
@@ -155,12 +168,11 @@ test('right-clicking Unsorted exports for Chrome, the pages as folders; a page e
   await addBookmark(request, { url: 'https://example.com/later', title: 'Later', inbox: true })
   await createNote(request, 'Reading list', `${block(article.id)}\n`)
   await page.goto('/')
-  const section = page.getByTestId('unsorted')
-  await section.getByTestId('unsorted-title').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: 'New bookmark' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Open the inbox note' })).toBeVisible()
+  const area = page.getByTestId('tree-menu-area')
+  const box = (await area.boundingBox())!
+  await area.click({ button: 'right', position: { x: 20, y: box.height - 5 } })
   const all = page.waitForEvent('download')
-  await page.getByRole('menuitem', { name: 'Export all for Chrome' }).click()
+  await page.getByRole('menuitem', { name: 'Export all bookmarks for Chrome' }).click()
   const file = await all
   expect(file.suggestedFilename()).toMatch(/^tandem-bookmarks-\d{4}-\d{2}-\d{2}\.html$/)
   const html = await readFile((await file.path())!, 'utf8')
@@ -177,14 +189,6 @@ test('right-clicking Unsorted exports for Chrome, the pages as folders; a page e
   const only = await readFile((await (await one).path())!, 'utf8')
   expect(only).toContain('>Reading list</H3>')
   expect(only).not.toContain('Later')
-
-  // The section takes the sidebar's room left: a right click at its very bottom works too.
-  await expect(page.getByRole('menu')).toBeHidden()
-  const scroller = (await section.locator('..').boundingBox())!
-  const box = (await section.boundingBox())!
-  expect(box.y + box.height).toBeCloseTo(scroller.y + scroller.height, 0)
-  await section.click({ button: 'right', position: { x: 40, y: box.height - 5 } })
-  await expect(page.getByRole('menuitem', { name: 'Export all for Chrome' })).toBeVisible()
 })
 
 test('a bookmark takes an icon where it is edited, and back to its favicon', async ({
@@ -196,9 +200,12 @@ test('a bookmark takes an icon where it is edited, and back to its favicon', asy
     title: 'Reading',
     inbox: true,
   })
-  await page.goto('/')
-  const row = page.getByTestId('unsorted-Reading')
-  await row.click()
+  const { noteId } = await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')
+  await openNote(page, noteId!)
+  const panel = await openSidePanel(page, 'Items')
+  const row = panel.getByTestId('side-bookmark-Reading')
+  await row.hover()
+  await row.getByRole('button', { name: 'Edit bookmark', exact: true }).click()
   const fields = page.getByTestId('bookmark-fields')
   await fields.getByRole('button', { name: 'Change icon' }).click()
   const picker = page.getByTestId('icon-picker')
@@ -282,7 +289,7 @@ test('makes a new bookmark from /bookmark’s picker, and shows its card', async
   )!
   expect(await noteContent(request, note.id)).toContain(block(made.id))
   // Not in Unsorted: its card is in this note.
-  await expect(page.getByTestId('unsorted-Fresh one')).toHaveCount(0)
+  expect((await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')).bookmarks).toEqual([])
 })
 
 /** A paste in the note, after the keys that made it: ⌘V, or ⌘⇧V (as plain text, a link). */
@@ -406,42 +413,6 @@ test('shows a bookmark’s card in a note, from /, used several times, found by 
   await expect(page.getByRole('option', { name: /Example documentation/ })).toBeVisible()
 })
 
-test('dragged from Unsorted into a note or onto a page, a bookmark is sorted there', async ({
-  page,
-  request,
-}) => {
-  const blog = await addBookmark(request, {
-    url: 'https://blog.example.com',
-    title: 'Example blog',
-    inbox: true,
-  })
-  const wiki = await addBookmark(request, {
-    url: 'https://wiki.example.com',
-    title: 'Example wiki',
-    inbox: true,
-  })
-  const target = await createNote(request, 'Target page', 'Its text')
-  const note = await createNote(request, 'Links', 'Useful:')
-  await openNote(page, note.id)
-  const section = page.getByTestId('unsorted')
-  const unsorted = async () =>
-    (await api<Unsorted>(request, 'GET', '/bookmarks/unsorted')).bookmarks.map((b) => b.title)
-
-  // Into the note: a card where it's dropped, gone from the inbox note.
-  await section.getByTestId('unsorted-Example blog').dragTo(page.locator('.ProseMirror p').first())
-  await expect(page.getByTestId('bookmark-card')).toHaveCount(1)
-  await waitSaved(page)
-  expect(await noteContent(request, note.id)).toContain(block(blog.id))
-  await expect.poll(unsorted).toEqual(['Example wiki'])
-  await expect(section.getByTestId('unsorted-Example blog')).toHaveCount(0)
-
-  // Onto a page of the tree: at its end.
-  await section.getByTestId('unsorted-Example wiki').dragTo(page.getByTestId('tree-Target page'))
-  await expect.poll(() => noteContent(request, target.id)).toBe(`Its text\n\n${block(wiki.id)}\n`)
-  await expect.poll(unsorted).toEqual([])
-  await expect(section.getByTestId('unsorted-empty')).toBeVisible()
-})
-
 test('the side panel lists the note’s bookmarks and links to websites', async ({
   page,
   request,
@@ -482,12 +453,14 @@ test('deletes a bookmark once confirmed, naming the pages that show it, and its 
   const note = await createNote(request, 'Shows it', `Before\n\n${block(bookmark.id)}\n\nAfter\n`)
   await openNote(page, note.id)
   await expect(page.getByTestId('bookmark-card')).toContainText('Gone')
-  const section = page.getByTestId('unsorted')
-  await section.getByTestId('unsorted-Gone').focus()
-  await page.keyboard.press('ControlOrMeta+Backspace')
+  const panel = await openSidePanel(page, 'Items')
+  await panel.getByTestId('side-bookmark-Gone').hover()
+  await panel.getByRole('button', { name: 'Edit bookmark', exact: true }).click()
+  await page.getByTestId('bookmark-fields').getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByTestId('bookmark-delete-pages')).toContainText('Shows it')
+  await expect(page.getByTestId('bookmark-delete-pages')).toContainText('Unsorted')
   await page.getByTestId('bookmark-delete-confirm').click()
-  await expect(section.getByTestId('unsorted-Gone')).toBeHidden()
+  await expect(panel.getByTestId('side-bookmark-Gone')).toHaveCount(0)
   // The open note shows it at once, and its file no longer has it.
   await expect(page.getByTestId('bookmark-card')).toHaveCount(0)
   expect(await noteContent(request, note.id)).toBe('Before\n\nAfter\n')

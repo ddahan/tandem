@@ -259,14 +259,14 @@ describe('MCP server', () => {
     // No title (and no web in tests): the site's name.
     const other = JSON.parse(textOf(await tool('add_bookmark', { url: 'other.org' })))
     expect(other.title).toBe('other.org')
-    expect(textOf(await tool('read_note', { note: 'Bookmarks' }))).toContain(
+    expect(textOf(await tool('read_note', { note: 'Unsorted' }))).toContain(
       `bookmark ${other.id}: other.org`,
     )
 
     await tool('update_bookmark', { bookmark: added.id, title: 'Renamed' })
     expect(await vault.getBookmark(added.id)).toMatchObject({ title: 'Renamed' })
     expect(textOf(await tool('delete_bookmark', { bookmark: added.id }))).toBe(
-      'Deleted; cards removed from Bookmarks.md, Links.md',
+      'Deleted; cards removed from Links.md, Unsorted.md',
     )
     expect(textOf(await tool('read_note', { note: 'Links' }))).not.toContain('bookmark')
     expect(textOf(await tool('delete_bookmark', { bookmark: 'nope' }))).toContain('No such')

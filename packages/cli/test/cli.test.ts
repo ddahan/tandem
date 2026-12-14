@@ -245,13 +245,13 @@ describe('CLI', () => {
     const file = (await cli(['bookmarks-export'])).out
     expect(file).toMatch(/^<!DOCTYPE NETSCAPE-Bookmark-file-1>/)
     expect(file).toContain('>Reading</H3>')
-    expect(file).toContain('>Bookmarks</H3>')
+    expect(file).toContain('>Unsorted</H3>')
     expect(file).toContain('HREF="https://example.com/v2"')
     expect((await cli(['bookmarks-export', 'Reading'])).out).not.toContain('other.org')
     expect((await cli(['bookmarks-export', 'nope'])).code).toBe(1)
 
     const deleted = await cli(['bookmark-delete', bookmark!.id])
-    expect(deleted.out).toContain('cards removed from Bookmarks.md, Reading.md')
+    expect(deleted.out).toContain('cards removed from Reading.md, Unsorted.md')
     expect((await cli(['read', 'Reading'])).out).toBe('\n')
   })
 })

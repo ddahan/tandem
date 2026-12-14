@@ -108,9 +108,10 @@ export function useTree() {
     loaded.value = true
   }
 
-  async function createPage(parentId: string | null = null, title = 'Untitled') {
+  /** A new page, opened: last in its folder, or first (`first`: the tree's "+"). */
+  async function createPage(parentId: string | null = null, title = 'Untitled', first = false) {
     try {
-      const node = await unwrap(api.notes.$post({ json: { parentId, title } }))
+      const node = await unwrap(api.notes.$post({ json: { parentId, title, first } }))
       nodes.value = [...nodes.value, node]
       // Undone: to the trash (a page can't be made again with its id); redone: back from it.
       let trashId = ''

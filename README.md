@@ -35,9 +35,9 @@ MCP server or a CLI, and every line remembers who wrote it.
   which can repeat, plus read-only events from calendar feeds (`.ics` addresses).
 - **Bookmarks** (optional): links to websites kept in your notes as cards (`/bookmark`), so a
   theme's note holds its websites too; listed in the side panel with the note's links, found
-  by `⌘⇧F`. Saved from Chrome with Tandem's extension (see below), they land in **Unsorted**,
-  right after the pages, to drag into notes; the extension also finds them from the address
-  bar (`tb`, then Tab).
+  by `⌘⇧F`. Saved from Chrome with Tandem's extension (see below), they land at the end of
+  the **Unsorted** note, a note as any other, to move into other notes; the extension also
+  finds them from the address bar (`tb`, then Tab).
 - **Favorites** (optional): shortcuts to the pages you use most, above the tree; drag a page
   there (it stays in the tree) and drag them to reorder.
 - **Optional features**, in Settings › Features: tags, TODOs, bookmarks, daily notes, favorites
@@ -179,7 +179,7 @@ To save pages to Tandem from Chrome (its button, or ⌥⇧D) and find them from 
 Its options also **import Chrome's bookmarks**, icons included, into Unsorted, a heading per
 folder (again: only the new ones). Tandem's **Docs › Browser Extension** shows the same steps, with your folder. Updating Tandem updates
 the extension (Chrome reads it again when it restarts). Chrome only for now. The other way, a
-right click on the sidebar's Unsorted › **Export all for Chrome** downloads a file Chrome
+right click below the sidebar's pages › **Export all bookmarks for Chrome** downloads a file Chrome
 imports, your pages as its folders (Settings › Import bookmarks and settings › Bookmarks HTML
 file).
 

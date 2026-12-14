@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A bookmark, edited where it is shown: in its card in a note (BookmarkView, "Edit"), or in a
-// popover next to its row (Unsorted, the side panel: BookmarkEditPopover). Bookmarks have no page
+// popover next to its row (the side panel: BookmarkEditPopover). Bookmarks have no page
 // of their own. Each field is saved when it is left: its name, address and description; its icon
 // (a click on it). Under them, the pages showing its card, its dates, and its actions (the
 // website, deleting it once confirmed). ↵ in a one-line field and Esc anywhere close it (`done`).

@@ -148,16 +148,16 @@ Links to websites, one per page, which the owner keeps in Tandem instead of thei
 (saved from Chrome with Tandem's extension, or in the app). They have no folders: the notes
 showing them organize them. Like databases, their data is in Tandem: a note shows one as a card
 with a ` ```bookmark ` block holding only its id. `read_note` (and `tandem read --meta`) name
-the bookmarks a note shows, with their titles and addresses. New ones go into the **inbox
-note** (`Bookmarks` at the top, unless renamed or moved), shown as "Unsorted" in the app, until
-their block is moved into another note: to sort one, put its block in the note it belongs to
+the bookmarks a note shows, with their titles and addresses. New ones go at the end of the
+**inbox note** (`Unsorted` at the top level, unless renamed or moved; a note as any other, which
+can hold text too), until their block is moved into another note: to sort one, put its block in the note it belongs to
 and take it out of the inbox note.
 
 - MCP: `list_bookmarks` (all of them, with ids, addresses, how many notes show each, and those
   unsorted), `search_bookmarks` (title, address and description: prefixes, `"phrases"`, `-word`,
   `in:Folder` for the notes showing them, typos corrected), `add_bookmark` (`url`; `title` and
-  `description` read from the page when not given; its card at the start of the inbox note,
-  or at the end of `note`), `update_bookmark` (title, address, description), `delete_bookmark`
+  `description` read from the page when not given; its card at the end of the inbox note
+  or of `note`), `update_bookmark` (title, address, description), `delete_bookmark`
   (only when asked: it removes its cards from the notes showing them, and there is no trash for
   bookmarks).
 - CLI: `tandem bookmarks [query]`, `tandem bookmark-add <url> [--title …] [--description …]

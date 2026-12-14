@@ -220,16 +220,14 @@ defineShortcuts({
           </template>
         </UNavigationMenu>
 
-        <!-- Favorites (when on) above the pages. With them or bookmarks (Unsorted right after
-             the pages), all scroll together, and the last takes the room left (Unsorted's empty
-             space takes right-clicks). Otherwise, the pages take it and scroll alone. -->
+        <!-- Favorites (when on) above the pages: both scroll together, the pages taking the
+             room left. Otherwise, the pages take it and scroll alone. -->
         <div
-          v-if="!collapsed && (settings.bookmarks || settings.favorites)"
+          v-if="!collapsed && settings.favorites"
           class="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
-          <FavoritesList v-if="settings.favorites" />
-          <NoteTree :class="settings.bookmarks ? 'shrink-0' : 'grow'" />
-          <UnsortedBookmarks v-if="settings.bookmarks" />
+          <FavoritesList />
+          <NoteTree class="grow" />
         </div>
         <NoteTree v-else-if="!collapsed" class="-mx-1 min-h-0 flex-1" />
         <div v-else class="flex justify-center">
@@ -276,7 +274,7 @@ defineShortcuts({
 
     <NoteSearch />
 
-    <!-- A bookmark edited next to its row (Unsorted, the side panel). -->
+    <!-- A bookmark edited next to its row (the side panel). -->
     <BookmarkEditPopover />
 
     <!-- The one tab bar: it shows itself in the bar of the page open (useTabBarHost). -->

@@ -149,8 +149,8 @@ interface TrashPayload {
 const DAY = 86_400_000
 
 /**
- * Where a new bookmark's card goes: at the start of the inbox note (the extension's, the
- * sidebar's), or at the end of a note (agents'); neither, the editor puts it where it's typed.
+ * Where a new bookmark's card goes: at the end of the inbox note (the extension's, the
+ * palette's) or of another note (agents'); neither, the editor puts it where it's typed.
  */
 export interface BookmarkPlace {
   inbox?: boolean
@@ -569,11 +569,17 @@ export class Vault {
     content?: string
     author: string
     tags?: string[]
+    /** First in its folder (the tree's "+"), instead of last. */
+    first?: boolean
   }): Promise<TreeNode> {
     return this.lock.run(async () => {
       const dir = await this.dirOfParent(input.parentId ?? null)
       const name = uniqueName(sanitizeTitle(input.title), '', await this.takenNames(dir))
       const row = await this.insertPage(dir, name, input.content ?? '', input.author)
+      if (input.first) {
+        row.position = (await this.firstPosition(dir, row.id)) - 1
+        await this.db.update(nodes).set({ position: row.position }).where(eq(nodes.id, row.id))
+      }
       if (input.tags?.length) await this.writeTags(row.id, input.tags)
       this.changed({ type: 'tree' })
       return this.nodeOf(row)
@@ -1030,7 +1036,7 @@ export class Vault {
   }
 
   /**
-   * A new bookmark, its card put in the inbox note (at its start) or at the end of a note when
+   * A new bookmark, its card put at the end of the inbox note or of another note when
    * asked (`place`; otherwise the editor puts it where it is typed). A page already bookmarked
    * isn't made again: its bookmark is used (`created` false), its card put there all the same
    * unless that note shows it. What isn't given is read from its page: its favicon (the
@@ -1301,7 +1307,7 @@ export class Vault {
           const markdown = `${ids.map(bookmarkBlock).join('\n\n')}\n`
           if (nodeId) {
             const dir = await this.dirOfParent(nodeId)
-            const name = uniqueName(BOOKMARK_INBOX_TITLE, '', await this.takenNames(dir))
+            const name = uniqueName('Bookmarks', '', await this.takenNames(dir))
             await this.insertPage(dir, name, markdown, author)
             result.pages++
           } else {
@@ -1427,7 +1433,7 @@ export class Vault {
     return row?.kind === 'page' ? this.freshPage(row.id) : null
   }
 
-  /** The inbox note, made at the top (and remembered) when there is none. */
+  /** The inbox note ("Unsorted"), made at the top level (and remembered) when there is none. */
   private async inboxRowOrNew(author: string): Promise<NodeRow> {
     const found = await this.inboxRow()
     if (found) return found
@@ -1454,15 +1460,7 @@ export class Vault {
       : await this.writablePage(place.noteId!, author)
     const content = row.content ?? ''
     if (bookmarkIdsIn(content).includes(id)) return false
-    const block = bookmarkBlock(id)
-    if (place.inbox) {
-      const rest = content.replace(/^\n+/, '')
-      await this.saveInternal(row, rest ? `${block}\n\n${rest}` : `${block}\n`, author, {
-        write: true,
-      })
-    } else {
-      await this.appendInternal(row, block, author)
-    }
+    await this.appendInternal(row, bookmarkBlock(id), author)
     return true
   }
 
@@ -2090,6 +2088,21 @@ export class Vault {
       // The folder doesn't exist yet.
     }
     return names
+  }
+
+  /** The lowest position among `dir`'s direct children but `except` (0 when it has none). */
+  private async firstPosition(dir: string, except: string): Promise<number> {
+    const prefix = dir ? `${dir}/` : ''
+    const row = await this.db
+      .select({ min: sql<number | null>`min(${nodes.position})` })
+      .from(nodes)
+      .where(
+        sql`substr(${nodes.path}, 1, ${prefix.length}) = ${prefix}
+          AND instr(substr(${nodes.path}, ${prefix.length + 1}), '/') = 0
+          AND ${nodes.id} != ${except}`,
+      )
+      .get()
+    return row?.min ?? 0
   }
 
   private async nextPosition(dir: string): Promise<number> {

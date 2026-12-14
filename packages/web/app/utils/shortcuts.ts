@@ -305,25 +305,6 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    id: 'bookmarks',
-    title: 'Bookmarks',
-    description:
-      'On a bookmark focused in the sidebar’s Unsorted (with bookmarks on, in Settings › Features).',
-    icon: 'i-lucide-bookmark',
-    shortcuts: [
-      {
-        keys: [['enter']],
-        label: 'Open the website',
-        description: 'In a new browser tab, as a double click. A click edits it next to its row.',
-      },
-      {
-        keys: [['meta', 'backspace'], ['delete']],
-        label: 'Delete',
-        description: 'Asks first, naming the pages that show it: their cards go with it.',
-      },
-    ],
-  },
-  {
     id: 'blocks',
     title: 'Lines and blocks',
     description:

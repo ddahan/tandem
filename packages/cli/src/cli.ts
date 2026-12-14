@@ -87,8 +87,8 @@ Databases (tables kept in Tandem; a note shows one with a \`\`\`database block)
 Bookmarks (links kept in Tandem, one per page; a note shows one with a \`\`\`bookmark block)
   bookmarks [query…]            all bookmarks (unsorted ones marked), or those matching a query
   bookmark-add <web address>    bookmark a page (title and description read from it unless
-                                given: --title, --description), its card at the start of the
-                                inbox note ("Unsorted"), or at the end of --note <note>; a page
+                                given: --title, --description), its card at the end of the
+                                inbox note ("Unsorted") or of --note <note>; a page
                                 already bookmarked keeps its bookmark, its card put there
   bookmark-set <bookmark> [new address]
                                 change it (--title, --description)

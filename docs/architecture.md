@@ -309,7 +309,7 @@ letters or more, typos replaced by the closest word (`editDistance`); `in:` matc
 of the pages showing it.
 
 `indexPage` records the bookmarks a page shows (`bookmarkIdsIn`) in `bookmark_refs`, as wiki
-links in `links`, and announces a `bookmarks` event when they changed (uses, Unsorted); a page
+links in `links`, and announces a `bookmarks` event when they changed (uses); a page
 in the trash has none (the rows go with it), and gets them back when restored. Deleting a
 bookmark removes its blocks from those pages (`removeBookmarkBlocks`), saved as the one
 deleting, after a snapshot of an editing session in progress so that the history keeps the
@@ -318,14 +318,12 @@ which an open note doesn't reload (its own saves): the web app announces `cards-
 the pages it changed (`useServerEvents`' `announce`), and they reload.
 
 The **inbox note** is a note like any other, whose id is the `bookmarkInbox` setting;
-`inboxRowOrNew` makes `Bookmarks` at the top when there is none (never set, or no longer a
-page). A `BookmarkPlace` says where a new bookmark's card goes: the inbox's start
-(`inbox`: the extension, Unsorted's "+", agents by default), a note's end (`noteId`), or
-nowhere (the editor puts it). `unsortedBookmarks` reads the inbox note's blocks, in order;
-`removeBookmarkCards` takes one out of a note (sorted: `DELETE /bookmarks/:id/cards/:noteId`).
-In the web app, a card dropped in a note from Unsorted carries the inbox's id
-(`BOOKMARK_FROM_TYPE`): the editor's `onMoved` removes it there; dropped on a page of the tree,
-`useBookmarks.moveCard` posts its address with that page as `noteId`, then removes it.
+`inboxRowOrNew` makes `Unsorted` at the top level when there is none (never set, or no longer a
+page). A `BookmarkPlace` says where a new bookmark's card goes: the inbox's end (`inbox`: the
+extension, the palette's New bookmark, agents by default), another note's end (`noteId`), or
+nowhere (the editor puts it). `unsortedBookmarks` reads the inbox note's blocks, in order (the
+CLI and MCP mark those bookmarks "unsorted"); `removeBookmarkCards` takes one out of a note
+(`DELETE /bookmarks/:id/cards/:noteId`).
 
 What isn't given when a bookmark is made (title, description, favicon) is read from its page:
 `web-pages.ts` fetches its head (5 s, 1 MB at most), reads `<title>`/`og:title` and the meta
@@ -480,8 +478,8 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   path, and the tree tidies only when the page open changes, not on load or a tree change), and
   the folder it is focused on (`tandem-tree-focus`: `focusedItems` gives
   `UTree` that folder's children; NoteTree draws the breadcrumb).
-- Bookmarks: `useBookmarks` (all of them and the inbox note's, `unsorted`, shared by the
-  sidebar's `UnsortedBookmarks`, the cards, the side panel's `SideBookmarks` and the palette;
+- Bookmarks: `useBookmarks` (all of them, shared by the cards, the side panel's
+  `SideBookmarks` and the palette;
   loaded even when off, for cards already in notes, and again on `bookmarks` and `tree`
   events), `useBookmarkActions` (dialogs, made when first opened: `BookmarkDialog` for a new
   one, `BookmarkPicker`, `BookmarkDeleteDialog`). Bookmarks have no page: `BookmarkFields` edits
@@ -489,9 +487,7 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   the edit, unless to one of its dialogs) or in `BookmarkEditPopover`, one Nuxt UI popover in the
   layout placed against the row it was opened from (`useBookmarkEditor`: the bookmark and the
   row, as the popover's `reference`). Tabs kept from when bookmarks had pages (`bookmark:<id>`)
-  are dropped when the tabs are read (`useTabs`). The block is `editor/bookmark.ts` (Markdown, and a drop handler for
-  bookmarks dragged from Unsorted: `application/x-tandem-bookmark`, with
-  `application/x-tandem-bookmark-from` for a move) with `BookmarkView.vue`. A web address
+  are dropped when the tabs are read (`useTabs`). The block is `editor/bookmark.ts` (Markdown) with `BookmarkView.vue`. A web address
   pasted alone goes to `editor/paste-url.ts` first (before the link extension's paste handler):
   `handlePaste` doesn't say whether Shift was held, so the plugin watches the ⌘V key; without
   Shift it hands the address to `NoteEditor`, which looks it up, makes it (preview, then create)

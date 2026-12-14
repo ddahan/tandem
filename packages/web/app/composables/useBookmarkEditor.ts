@@ -1,4 +1,4 @@
-// The bookmark being edited in the popover next to its row (Unsorted, the side panel), shown by
+// The bookmark being edited in the popover next to its row (the side panel), shown by
 // BookmarkEditPopover in the layout: bookmarks have no page, they are edited where they show
 // (in a note, their card edits itself: BookmarkView).
 
