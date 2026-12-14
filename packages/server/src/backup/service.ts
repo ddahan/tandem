@@ -241,11 +241,23 @@ export class BackupService {
     return this.state
   }
 
-  private async save(): Promise<void> {
-    const state = await this.load()
-    await mkdir(dirname(this.statePath), { recursive: true })
-    await writeFile(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}\n`)
-    await rename(`${this.statePath}.tmp`, this.statePath)
+  /** The save under way: saves wait for each other (a check's and a settings change's). */
+  private saving: Promise<void> = Promise.resolve()
+
+  /**
+   * Writes the state. One at a time: two at once would share the temporary file, and the second
+   * rename would find it gone.
+   */
+  private save(): Promise<void> {
+    const next = this.saving.then(async () => {
+      const state = await this.load()
+      await mkdir(dirname(this.statePath), { recursive: true })
+      await writeFile(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}\n`)
+      await rename(`${this.statePath}.tmp`, this.statePath)
+    })
+    // A failed save doesn't stop the next one.
+    this.saving = next.catch(() => {})
+    return next
   }
 
   private async credentials(): Promise<S3Credentials | null> {

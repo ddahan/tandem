@@ -443,6 +443,17 @@ describe('backup service', () => {
     expect(status('key-saved')!.status).toBe('warning')
   })
 
+  it('saves its state one change at a time, however many come at once', async () => {
+    const { service, configure } = await setup()
+    await configure()
+    await Promise.all([
+      service.updateConfig({ rulesConfirmed: true }),
+      service.updateConfig({ rulesConfirmed: true }),
+      service.updateConfig({ rulesConfirmed: true }),
+    ])
+    expect((await service.status()).config.rulesConfirmedAt).not.toBeNull()
+  })
+
   it('trusts the owner for lifecycle rules that the credentials cannot read', async () => {
     const { service, configure } = await setup({ canReadSettings: false })
     await configure()
