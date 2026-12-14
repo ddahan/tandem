@@ -11,6 +11,14 @@ export function holdReloads(hasUnsavedChanges: () => boolean): () => void {
   return () => unsaved.delete(hasUnsavedChanges)
 }
 
+/** Waits until no open note has a save pending, or `limit` ms at most (then reloading asks). */
+export async function whenSaved(limit = 5000): Promise<void> {
+  const until = Date.now() + limit
+  while ([...unsaved].some((hasUnsavedChanges) => hasUnsavedChanges()) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+}
+
 // One reload per new build: if the browser still showed the old one after it, reloading again
 // would never end.
 const RELOADED = 'tandem-reloaded-for'

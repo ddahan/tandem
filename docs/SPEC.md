@@ -294,6 +294,11 @@ inside OneDrive so that it is backed up and synced.
   note; it turns into a normal link as soon as the note exists.
 - **Conflicts**: if a note changes on disk while it is open, it reloads live when there are no
   unsaved edits; otherwise a banner offers "Keep mine", "Take theirs" or "Compare".
+- **A window that stops updating** (the app's view loses track of the page: blank content,
+  clicks that do nothing): a message at the bottom says so ("This window stopped updating.
+  Your notes are saved.") with Reload, which waits for open notes to be saved (5 seconds at
+  most; then the browser asks before leaving), and the console names the components it
+  happened in. Shown once; other errors don't show it.
 
 ## History and authorship
 

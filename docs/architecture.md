@@ -768,6 +768,14 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   browser's cache, when the window becomes visible and when the event stream reconnects (an
   update restarts the server), and reloads when they differ, once per build (sessionStorage)
   and after open notes are saved (`useNoteDocument` holds it while changes are pending).
+- A window that stops updating (plugin `render-guard.client.ts`, rules in
+  `utils/render-failure.ts`): Vue meeting an element moved or removed behind its back
+  (`insertBefore … not a child`, a null `parentNode` / `nextSibling`) leaves that part of the
+  page out of step for good. Such errors, from Nuxt's `vue:error` hook (the root's
+  `onErrorCaptured`, with the component) or uncaught, log one line naming the components
+  (innermost first) and show a reload message in plain DOM (Vue is what broke), which waits for
+  pending saves (`whenSaved` in `utils/app-update.ts`). The cause is still unknown: it showed
+  in the owner's window after page switches, and once on Enter on a selected database.
 - The website (`site/`, tandem.w3lt.org): the same Nuxt app built with `TANDEM_SITE=1`
   (`build:site`, `dev:site` on :3012), where a `pages:extend` hook keeps only the landing pages,
   `landing` at `/` and `landing-tree` at `/one-tree` (prerendered, so Caddy serves it as a file;
