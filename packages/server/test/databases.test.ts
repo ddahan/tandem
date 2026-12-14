@@ -91,7 +91,7 @@ describe('databases', () => {
     expect(events.filter((event) => event.type === 'database')).toHaveLength(3)
   })
 
-  it('adds rows after another or last, and deletes them', async () => {
+  it('adds rows after another, before another or last, and deletes them', async () => {
     const { vault, page } = await setup()
     let database = await vault.createDatabase(page.id)
     const name = database.columns[0]!.id
@@ -102,6 +102,27 @@ describe('databases', () => {
       after: first,
     })
     expect(database.rows.map((row) => row.cells[name] ?? '')).toEqual(['', 'Middle', 'Last'])
+    // Before another: between it and the one above, or first.
+    database = await vault.addDatabaseRow(database.id, {
+      cells: { [name]: 'Before last' },
+      before: database.rows[2]!.id,
+    })
+    database = await vault.addDatabaseRow(database.id, {
+      cells: { [name]: 'First' },
+      before: first,
+    })
+    expect(database.rows.map((row) => row.cells[name] ?? '')).toEqual([
+      'First',
+      '',
+      'Middle',
+      'Before last',
+      'Last',
+    ])
+    await expect(vault.addDatabaseRow(database.id, { before: 'missing' })).rejects.toThrow(
+      'No such row',
+    )
+    database = await vault.deleteDatabaseRow(database.id, database.rows[0]!.id)
+    database = await vault.deleteDatabaseRow(database.id, database.rows[2]!.id)
     database = await vault.deleteDatabaseRow(database.id, first)
     expect(database.rows.map((row) => row.cells[name])).toEqual(['Middle', 'Last'])
   })

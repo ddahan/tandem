@@ -590,7 +590,11 @@ export function createApi(vault: Vault, options: ApiOptions = {}) {
       zValidator('param', idParam),
       zValidator(
         'json',
-        z.object({ cells: cells.optional(), after: z.string().nullable().optional() }),
+        z.object({
+          cells: cells.optional(),
+          after: z.string().nullable().optional(),
+          before: z.string().optional(),
+        }),
       ),
       async (c) =>
         c.json(await vault.addDatabaseRow(c.req.valid('param').id, c.req.valid('json')), 201),

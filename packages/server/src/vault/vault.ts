@@ -961,7 +961,7 @@ export class Vault {
 
   async addDatabaseRow(
     id: string,
-    input: { cells?: Record<string, unknown>; after?: string | null } = {},
+    input: { cells?: Record<string, unknown>; after?: string | null; before?: string } = {},
   ): Promise<DatabaseData> {
     return this.lock.run(async () => this.databaseChanged(await this.databases.addRow(id, input)))
   }

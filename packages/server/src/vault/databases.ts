@@ -176,10 +176,10 @@ export class DatabaseStore {
     return this.get(id)
   }
 
-  /** A row (after row `after`, or last), with `cells` by column id. */
+  /** A row (after row `after`, before row `before`, or last), with `cells` by column id. */
   async addRow(
     id: string,
-    input: { cells?: Record<string, unknown>; after?: string | null } = {},
+    input: { cells?: Record<string, unknown>; after?: string | null; before?: string } = {},
   ): Promise<Database> {
     const record = await this.record(id)
     const columns = JSON.parse(record.columns) as DatabaseColumn[]
@@ -194,6 +194,12 @@ export class DatabaseStore {
       if (index < 0) throw new NotFoundError('No such row')
       const next = rows[index + 1]
       position = next ? (rows[index]!.position + next.position) / 2 : rows[index]!.position + 1
+    } else if (input.before) {
+      const index = rows.findIndex((row) => row.id === input.before)
+      if (index < 0) throw new NotFoundError('No such row')
+      const previous = rows[index - 1]
+      const { position: at } = rows[index]!
+      position = previous ? (previous.position + at) / 2 : at - 1
     }
     const now = this.now()
     await this.db.insert(databaseRows).values({
