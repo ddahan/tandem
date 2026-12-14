@@ -45379,12 +45379,23 @@ var BackupService = class {
     };
     return this.state;
   }
-  async save() {
-    const state = await this.load();
-    await mkdir3(dirname4(this.statePath), { recursive: true });
-    await writeFile2(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}
+  /** The save under way: saves wait for each other (a check's and a settings change's). */
+  saving = Promise.resolve();
+  /**
+   * Writes the state. One at a time: two at once would share the temporary file, and the second
+   * rename would find it gone.
+   */
+  save() {
+    const next = this.saving.then(async () => {
+      const state = await this.load();
+      await mkdir3(dirname4(this.statePath), { recursive: true });
+      await writeFile2(`${this.statePath}.tmp`, `${JSON.stringify(state, null, 2)}
 `);
-    await rename(`${this.statePath}.tmp`, this.statePath);
+      await rename(`${this.statePath}.tmp`, this.statePath);
+    });
+    this.saving = next.catch(() => {
+    });
+    return next;
   }
   async credentials() {
     const value = await this.options.secrets.get("s3-credentials");
