@@ -658,8 +658,12 @@ const hidden = computed(() => (database.value?.rows.length ?? 0) - rows.value.le
            kept for them below. -->
       <div class="database-scroll overflow-x-auto ps-11 sm:-ms-11">
         <div class="flex w-max items-start">
-          <div class="rounded-md border border-default">
-            <table ref="table" class="database-table" :style="{ width: `${tableWidth}px` }">
+          <div class="grid-frame">
+            <table
+              ref="table"
+              class="database-table grid-table"
+              :style="{ width: `${tableWidth}px` }"
+            >
               <colgroup>
                 <col
                   v-for="column in database.columns"

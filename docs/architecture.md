@@ -599,14 +599,15 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   `TableKit` (not resizable: GFM has no widths; `allowTableNodeSelection`, so that Esc and the
   handle select one whole); `editor/table-keys.ts` (`TableKeys`, before `BlockKeys`, which
   acted on the cell's paragraph: ⌘↵ wrote a `<br>`) runs `gridAction` on the table as plain
-  nodes (GFM has no merged cells; the header row, of `tableHeader` cells, stays first), and
-  leaves Tab to TipTap. A database's
+  nodes (GFM has no merged cells; the header row, of `tableHeader` cells, stays first), leaves
+  Tab to TipTap, and marks the cursor's cell (`is-current-cell`, its focus ring). A database's
   cells are fields out of the editor's text: `DatabaseView` runs the same actions on them
   (below), and `editor/database.ts` enters one from the note (↓ / ↑ at the edge of the text
   next to it, Enter on it selected) by focusing a field (`utils/database-cells.ts`). Going back
   to the note (Esc, past the first or last row) dispatches on the editor's view and focuses it
   at once: TipTap's `focus` command waits a frame, and what was typed meanwhile went to the
-  cell left.
+  cell left. Both look alike from one set of rules in main.css (`grid-table`, and `grid-frame`
+  for a database's frame): separate borders, so that the frame's corners can be round.
 - Databases: `editor/database.ts` is an atom block read from and written to the fenced block
   (its own Markdown tokenizer, before code blocks); `components/editor/DatabaseView.vue` draws
   it (title, sort and filter controls, the table with a menu per column), with

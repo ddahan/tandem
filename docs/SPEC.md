@@ -724,7 +724,8 @@ changes changes for all of them (and here).
   to it. A row is the grid's line, so the line keys act on it: ⌘↵ / ⌘⇧↵ insert one below or
   above (the cursor in its first cell), ⌥↑ / ⌥↓ move it (the cursor staying in its cell),
   ⇧⌥↑ / ⇧⌥↓ duplicate it (the cursor in the copy), ⌘⇧K deletes it. The header (a table's
-  header row) is the grid's columns: it stays first.
+  header row) is the grid's columns: it stays first. Grids look alike: a rounded frame, lines
+  between cells, a tinted header, the cell being edited outlined.
 - **Renaming**: F2 on what is selected (a page in the tree, a file in the Files, a file card),
   or Rename in its menu; on a file of a note's Files or a folder's, ↵ too (as in Finder: ↵ on a
   page of the tree opens it); the name edited in place (selected, so that typing replaces it; a

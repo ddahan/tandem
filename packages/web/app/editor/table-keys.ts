@@ -20,6 +20,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import { goToNextCell } from '@tiptap/pm/tables'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { gridAction, type GridAction } from '../utils/grid-keys'
 import { suggestionOpen } from './suggestions'
 
@@ -183,6 +184,20 @@ export const TableKeys = Extension.create({
       new Plugin({
         key: new PluginKey('tableKeys'),
         props: {
+          // The cell being edited, marked as a database's field is (its focus ring).
+          decorations(state) {
+            const { $from } = state.selection
+            if (!(state.selection instanceof TextSelection)) return null
+            for (let depth = $from.depth; depth > 0; depth--) {
+              const name = $from.node(depth).type.name
+              if (name !== 'tableCell' && name !== 'tableHeader') continue
+              const at = $from.before(depth)
+              return DecorationSet.create(state.doc, [
+                Decoration.node(at, at + $from.node(depth).nodeSize, { class: 'is-current-cell' }),
+              ])
+            }
+            return null
+          },
           handleKeyDown(view, event) {
             if (!view.editable || suggestionOpen(view.state)) return false
             const action = gridAction(event)

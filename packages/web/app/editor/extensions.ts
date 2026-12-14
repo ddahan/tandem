@@ -104,8 +104,15 @@ export function createExtensions(options: ExtensionOptions = {}): AnyExtension[]
     NoteParagraph,
     InlineCodeEnds,
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
-    // A table can be selected whole (Esc in a cell, its handle), as a database is.
-    TableKit.configure({ table: { resizable: false, allowTableNodeSelection: true } }),
+    // A grid's look is shared with databases (`grid-table`); a table can be selected whole
+    // (Esc in a cell, its handle), as a database is.
+    TableKit.configure({
+      table: {
+        resizable: false,
+        allowTableNodeSelection: true,
+        HTMLAttributes: { class: 'grid-table' },
+      },
+    }),
     TableKeys,
     NestedOrderedList,
     TaskList,

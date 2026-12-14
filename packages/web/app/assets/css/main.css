@@ -564,28 +564,76 @@ html.dark[data-tone='cool'] {
   background: color-mix(in oklab, var(--color-amber-500) 70%, transparent);
   box-shadow: 0 0 0 1px var(--color-amber-600);
 }
-/* Tables */
+/* Grids: Markdown tables (`grid-table`, from TipTap) and databases (`database-table`) look
+   alike (SPEC › Interaction patterns › Grids): a rounded frame, lines between cells (separate
+   borders, so that the corners can be round), a tinted header, the same text and spacing. A
+   table fills the text's width; a database is as wide as its columns (DatabaseView). Its frame
+   is the element around its table (`grid-frame`), its cells' padding its fields'. */
 .note-editor .tableWrapper {
   overflow-x: auto;
 }
-.note-editor table {
-  border-collapse: collapse;
+.note-editor .grid-table {
   width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.95em;
 }
-.note-editor :is(td, th) {
+.note-editor :is(table.grid-table:not(.database-table), .grid-frame) {
   border: 1px solid var(--ui-border);
-  padding: 0.4rem 0.7rem;
-  vertical-align: top;
-  position: relative;
+  border-radius: calc(var(--ui-radius) * 1.5);
 }
-.note-editor th {
-  background: var(--ui-bg-elevated);
-  font-weight: 600;
+.note-editor .grid-table :is(td, th) {
+  position: relative;
+  vertical-align: top;
+  border: solid var(--ui-border);
+  border-width: 0 1px 1px 0;
+  padding: 0.35rem 0.6rem;
   text-align: start;
 }
-.note-editor :is(td, th) > p {
+.note-editor .grid-table th {
+  background: var(--ui-bg-elevated);
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+.note-editor .grid-table tr > :last-child {
+  border-inline-end-width: 0;
+}
+.note-editor .grid-table tr:last-child > * {
+  border-bottom-width: 0;
+}
+.note-editor .grid-table tr:first-child > :first-child {
+  border-start-start-radius: calc(var(--ui-radius) * 1.5 - 1px);
+}
+.note-editor .grid-table tr:first-child > :last-child {
+  border-start-end-radius: calc(var(--ui-radius) * 1.5 - 1px);
+}
+.note-editor .grid-table tr:last-child > :first-child {
+  border-end-start-radius: calc(var(--ui-radius) * 1.5 - 1px);
+}
+.note-editor .grid-table tr:last-child > :last-child {
+  border-end-end-radius: calc(var(--ui-radius) * 1.5 - 1px);
+}
+/* A database's header is its own row (thead): its lines as a table's header row's. */
+.note-editor .database-table thead tr:last-child > * {
+  border-bottom-width: 1px;
+}
+.note-editor .database-table thead tr > * {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.note-editor .database-table tbody tr:first-child > * {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.note-editor .grid-table :is(td, th) > p {
   margin: 0;
+}
+/* The cell being edited: a table's (TableKeys marks it), a database's field. */
+.note-editor .ProseMirror-focused .grid-table .is-current-cell,
+.note-editor .database-input:focus,
+.note-editor .database-select:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ui-primary);
+  border-radius: 2px;
 }
 .note-editor .selectedCell::after {
   content: '';
@@ -595,43 +643,26 @@ html.dark[data-tone='cool'] {
   pointer-events: none;
 }
 
-/* Bookmark cards (BookmarkView) and databases (DatabaseView): framed when selected */
+/* Bookmark cards (BookmarkView), databases (DatabaseView) and tables: framed when selected */
 .note-editor .bookmark-block.is-selected,
-.note-editor .database-block.is-selected {
+.note-editor .database-block.is-selected,
+.note-editor .tableWrapper.ProseMirror-selectednode {
   outline: 2px solid var(--ui-primary);
   outline-offset: 4px;
   border-radius: var(--ui-radius);
 }
+/* A table selected whole shows its frame only (Nuxt UI tints a selected node). */
+.note-editor .ProseMirror .tableWrapper.ProseMirror-selectednode {
+  background: transparent;
+}
 /* Databases: cells are edited in place, their controls fill them. Columns have the widths of
-   their <col> (DatabaseView), not of their content. The wrapper draws the outer border; cells
-   draw the lines between them (separate borders: the header's corners follow the wrapper's). */
+   their <col> (DatabaseView), not of their content. */
 .note-editor .database-table {
+  width: auto;
   table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
 }
 .note-editor .database-table :is(td, th) {
   padding: 0;
-  vertical-align: top;
-  border-width: 0 1px 1px 0;
-}
-.note-editor .database-table tr > :last-child {
-  border-inline-end-width: 0;
-}
-.note-editor .database-table tbody tr:last-child > * {
-  border-bottom-width: 0;
-}
-.note-editor .database-table thead th:first-child {
-  border-start-start-radius: calc(var(--ui-radius) * 1.5 - 1px);
-}
-.note-editor .database-table thead th:last-child {
-  border-start-end-radius: calc(var(--ui-radius) * 1.5 - 1px);
-}
-.note-editor .database-table tbody tr:last-child > :first-child {
-  border-end-start-radius: calc(var(--ui-radius) * 1.5 - 1px);
-}
-.note-editor .database-table tbody tr:last-child > :last-child {
-  border-end-end-radius: calc(var(--ui-radius) * 1.5 - 1px);
 }
 /* A row's buttons (insert below, delete), before its first cell: shown on hover or while one
    of its cells has the focus. Their padding reaches the cell, so the hover holds on the way. */
@@ -664,13 +695,8 @@ html.dark[data-tone='cool'] {
   min-width: 0;
   padding: 0.35rem 0.6rem;
   background: transparent;
-  color: var(--ui-text-highlighted);
   outline: none;
   font-weight: inherit;
-}
-.database-input:focus {
-  box-shadow: inset 0 0 0 2px var(--ui-primary);
-  border-radius: 2px;
 }
 /* Text cells: the textarea and a hidden copy of its text share one grid cell, so the cell is
    as tall as the text's lines (wrapped at the column's width). */
@@ -694,9 +720,6 @@ html.dark[data-tone='cool'] {
 .database-select {
   padding-inline: 0.6rem;
   border-radius: 0;
-}
-.database-select:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ui-primary);
 }
 /* A database still loading: shown only if it takes long (a quick load doesn't flicker). */
 .database-placeholder {
