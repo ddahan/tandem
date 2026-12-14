@@ -43,7 +43,9 @@ const MAX_ICON_BYTES = 256 * 1024
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 /**
- * The page's favicon as a `data:` URL: the tab's own when it is one, otherwise Chrome's copy
+ * The page's favicon as a base64 `data:` URL, the only form Tandem takes (anything else, or a
+ * larger one, and it refuses the whole bookmark): the tab's own when it is a `data:` URL (an
+ * inline SVG is often written as text: it is read and encoded again), otherwise Chrome's copy
  * (its `_favicon` service, which needs no access to the site). That service answers a PNG
  * without saying so (no `Content-Type`): the type is read from the bytes then.
  */
@@ -52,15 +54,18 @@ export async function faviconDataUrl(
   tabIcon: string | undefined,
   fetcher: typeof fetch = fetch,
 ): Promise<string | undefined> {
-  if (tabIcon?.startsWith('data:image/')) return tabIcon
-  const source = chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=64`)
+  const source = tabIcon?.startsWith('data:image/')
+    ? tabIcon
+    : chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=64`)
   try {
     const response = await fetcher(source)
     const blob = await response.blob()
     if (!response.ok || blob.size > MAX_ICON_BYTES) return
     const bytes = new Uint8Array(await blob.arrayBuffer())
     const png = PNG_SIGNATURE.every((byte, i) => bytes[i] === byte)
-    const type = blob.type.startsWith('image/') ? blob.type : png ? 'image/png' : undefined
+    // Without its parameters (`;charset=utf-8`): Tandem takes `data:image/<type>;base64,` only.
+    const given = blob.type.split(';')[0]!.trim()
+    const type = given.startsWith('image/') ? given : png ? 'image/png' : undefined
     if (!type) return
     let binary = ''
     for (const byte of bytes) binary += String.fromCharCode(byte)

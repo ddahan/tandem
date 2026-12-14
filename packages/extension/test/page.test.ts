@@ -46,9 +46,16 @@ describe('reading the page', () => {
 
   it('takes the favicon from the tab, or Chrome’s copy of it', async () => {
     stubChrome(async () => [])
-    expect(await faviconDataUrl('https://e.com', 'data:image/png;base64,AA')).toBe(
-      'data:image/png;base64,AA',
+    expect(await faviconDataUrl('https://e.com', 'data:image/png;base64,AQID')).toBe(
+      'data:image/png;base64,AQID',
     )
+    // An inline SVG written as text is encoded: Tandem only takes base64.
+    expect(
+      await faviconDataUrl('https://e.com', 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E'),
+    ).toBe(`data:image/svg+xml;base64,${btoa('<svg/>')}`)
+    // Too large for Tandem: none (it would refuse the bookmark).
+    const huge = `data:image/png;base64,${btoa('x'.repeat(300 * 1024))}`
+    expect(await faviconDataUrl('https://e.com', huge)).toBeUndefined()
     const requested: string[] = []
     const icon = (async (url: string | URL | Request) => {
       requested.push(String(url))
