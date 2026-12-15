@@ -665,7 +665,6 @@ async function insertPastedBookmark(editor: CoreEditor, url: string, pos: number
       const { bookmark } = await bookmarkStore.create({
         url,
         title: preview?.title ?? '',
-        description: preview?.description ?? '',
       })
       id = bookmark.id
     }

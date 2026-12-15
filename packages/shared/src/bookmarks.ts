@@ -60,11 +60,10 @@ export interface UnsortedBookmarks {
   bookmarks: Bookmark[]
 }
 
-/** What a web page says about itself, read when it is bookmarked. */
+/** What a web page says about itself, read when it is bookmarked: its title. */
 export interface PagePreview {
   url: string
   title: string
-  description: string
 }
 
 /**

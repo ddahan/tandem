@@ -719,7 +719,7 @@ export function createMcpServer(vault: Vault, author: string): McpServer {
     {
       title: 'Add a bookmark',
       description:
-        'Bookmarks a web page (its title, description and favicon read from it when not given), its card at the end of the inbox note ("Unsorted") or of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
+        'Bookmarks a web page (its title and favicon read from it when not given; no description unless given), its card at the end of the inbox note ("Unsorted") or of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
       inputSchema: {
         url: z.string(),
         title: z.string().optional(),

@@ -155,8 +155,8 @@ and take it out of the inbox note.
 
 - MCP: `list_bookmarks` (all of them, with ids, addresses, how many notes show each, and those
   unsorted), `search_bookmarks` (title, address and description: prefixes, `"phrases"`, `-word`,
-  `in:Folder` for the notes showing them, typos corrected), `add_bookmark` (`url`; `title` and
-  `description` read from the page when not given; its card at the end of the inbox note
+  `in:Folder` for the notes showing them, typos corrected), `add_bookmark` (`url`; `title` read from
+  the page when not given, `description` empty unless given; its card at the end of the inbox note
   or of `note`), `update_bookmark` (title, address, description), `delete_bookmark`
   (only when asked: it removes its cards from the notes showing them, and there is no trash for
   bookmarks).

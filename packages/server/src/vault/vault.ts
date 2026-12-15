@@ -1029,9 +1029,9 @@ export class Vault {
     return { noteId: row.id, bookmarks: ids.flatMap((id) => found.get(id) ?? []) }
   }
 
-  /** A web page's title and description, for a bookmark being made (empty when unreadable). */
+  /** A web page's title, for a bookmark being made (empty when unreadable). */
   async previewPage(url: string): Promise<PagePreview> {
-    if (!this.fetcher) return { url, title: '', description: '' }
+    if (!this.fetcher) return { url, title: '' }
     return previewPage(this.fetcher, url)
   }
 
@@ -1040,7 +1040,7 @@ export class Vault {
    * asked (`place`; otherwise the editor puts it where it is typed). A page already bookmarked
    * isn't made again: its bookmark is used (`created` false), its card put there all the same
    * unless that note shows it. What isn't given is read from its page: its favicon (the
-   * extension sends the browser's), its title and description.
+   * extension sends the browser's) and its title; never its description.
    */
   async createBookmark(
     input: BookmarkInput,
@@ -1048,7 +1048,7 @@ export class Vault {
     place: BookmarkPlace = {},
   ): Promise<{ bookmark: Bookmark; created: boolean }> {
     let favicon = icon ?? null
-    const missing = icon === undefined || !input.title?.trim() || input.description === undefined
+    const missing = icon === undefined || !input.title?.trim()
     const url = webUrl(input.url ?? '')
     if (missing && this.fetcher && url && !(await this.bookmarks.findByUrl(url))) {
       const site = await readSite(this.fetcher, url, { favicon: icon === undefined })
@@ -1056,7 +1056,6 @@ export class Vault {
       input = {
         ...input,
         title: input.title?.trim() ? input.title : site.preview.title,
-        description: input.description ?? site.preview.description,
       }
     }
     return this.lock.run(async () => {

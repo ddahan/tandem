@@ -325,9 +325,10 @@ nowhere (the editor puts it). `unsortedBookmarks` reads the inbox note's blocks,
 CLI and MCP mark those bookmarks "unsorted"); `removeBookmarkCards` takes one out of a note
 (`DELETE /bookmarks/:id/cards/:noteId`).
 
-What isn't given when a bookmark is made (title, description, favicon) is read from its page:
-`web-pages.ts` reads its page up to `</head>` (5 s, 1 MB at most, the rest not loaded), reads `<title>`/`og:title` and the meta
-description, then the first declared favicon that loads (or `/favicon.ico`, 512 KB at most).
+What isn't given when a bookmark is made (title, favicon) is read from its page, never its
+description (only what is typed): `web-pages.ts` reads the page up to `</head>` (5 s, 1 MB at
+most, the rest not loaded) for its `<title>`/`og:title`, then the first declared favicon that
+loads (or `/favicon.ico`, 512 KB at most).
 The vault only fetches with a `fetch` given (the server's; none in tests, unless faked), and not
 for a page already saved. The extension sends the browser's favicon instead (a `data:` URL).
 `POST /api/bookmarks/preview` is a POST: it makes the server fetch, which only Tandem's own

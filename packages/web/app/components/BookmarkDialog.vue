@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Making a bookmark, opened by useBookmarkActions (editing one is done where it shows: BookmarkFields).
-// Its name and description are read from its page once its address is typed (the server
-// fetches it), unless already filled. A page already bookmarked says so: its bookmark is used
+// Its name is read from its page once its address is typed (the server fetches it), unless
+// already filled; its description is only what is typed. A page already bookmarked says so: its bookmark is used
 // (one per page), its card shown where this one was asked for. `inbox`: its card goes at the
 // end of the inbox note (the palette's New bookmark); otherwise the caller puts it (a note's
 // `/bookmark`).
@@ -21,8 +21,7 @@ const saving = ref(false)
 const reading = ref(false)
 const existing = ref<Bookmark | null>(null)
 
-// Its name and description, from its page (what the browser extension also does), unless it
-// is already bookmarked.
+// Its name, from its page, unless it is already bookmarked.
 let lastRead = ''
 async function readPage() {
   const address = url.value.trim()
@@ -35,7 +34,6 @@ async function readPage() {
     if (found.bookmark) return
     const preview = await unwrap(api.bookmarks.preview.$post({ json: { url: address } }))
     if (!title.value.trim()) title.value = preview.title
-    if (!description.value.trim()) description.value = preview.description
   } catch {
     // Not a page that can be read: the fields stay to fill.
   } finally {

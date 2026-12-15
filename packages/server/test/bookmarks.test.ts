@@ -273,19 +273,19 @@ describe('bookmarks', () => {
       'https://bare.com/favicon.ico': { type: 'image/x-icon', body: PNG },
       'https://og.com/': {
         type: 'text/html',
-        body: `<head><meta property="og:title" content="OG title"><meta property='og:description' content='OG &#233;t&#xE9;'></head>`,
+        body: `<head><meta property='og:title' content='OG &#233;t&#xE9;'><meta property="og:description" content="OG description"></head>`,
       },
     })
     const { vault, dataDir } = await createTestVault({ fetch: fetcher })
 
+    // Its title, not its description (only what is typed).
     expect(await vault.previewPage('https://site.com/')).toEqual({
       url: 'https://site.com/',
       title: 'Site & co',
-      description: 'All about "sites"',
     })
-    expect(await vault.previewPage('https://og.com/')).toMatchObject({
-      title: 'OG title',
-      description: 'OG été',
+    expect(await vault.previewPage('https://og.com/')).toEqual({
+      url: 'https://og.com/',
+      title: 'OG été',
     })
     expect(await vault.previewPage('https://nowhere.com/')).toMatchObject({ title: '' })
 
@@ -312,9 +312,9 @@ describe('bookmarks', () => {
     expect(await shop.vault.previewPage('https://shop.com/')).toMatchObject({ title: 'MANDAL bed' })
     expect(sent).toBeLessThan(10)
 
-    // Its title, description and favicon, from one read of the page.
+    // Its title and favicon, from one read of the page; no description.
     const site = await add(vault, { url: 'https://site.com/' })
-    expect(site).toMatchObject({ title: 'Site & co', description: 'All about "sites"' })
+    expect(site).toMatchObject({ title: 'Site & co', description: '' })
     expect(requested.filter((url) => url === 'https://site.com/')).toHaveLength(2)
     expect(site.icon).toMatch(/^\/api\/bookmarks\/\w+\/icon\?v=bookmark-/)
     expect(requested).not.toContain('https://site.com/body.png')

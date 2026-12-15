@@ -1,6 +1,7 @@
 // What a web page says about itself, for bookmarks made in Tandem or by agents (the browser
-// extension sends what the browser already has): its title, description and favicon. Best
-// effort, with short timeouts and size limits: a page that can't be read leaves the fields to
+// extension sends what the browser already has): its title and favicon, not its description
+// (often a marketing blurb or the title again: a description is what someone writes). Best
+// effort, with short timeouts and size limits: a page that can't be read leaves the title to
 // fill by hand, and a bookmark without a favicon shows a globe.
 import type { PagePreview } from '@tandem/shared'
 
@@ -72,7 +73,7 @@ interface ReadPage {
 }
 
 async function readPage(fetcher: Fetcher, url: string): Promise<ReadPage> {
-  const empty = { preview: { url, title: '', description: '' }, icons: [] }
+  const empty = { preview: { url, title: '' }, icons: [] }
   const response = await get(fetcher, url, 'text/html,application/xhtml+xml')
   if (!response.ok || !/html/i.test(response.headers.get('content-type') ?? '')) return empty
   const html = await headOf(response)
@@ -85,22 +86,17 @@ async function readPage(fetcher: Fetcher, url: string): Promise<ReadPage> {
       )
         .replace(/\s+/g, ' ')
         .trim(),
-      description: decodeEntities(
-        metaContent(html, 'description') ?? metaContent(html, 'og:description') ?? '',
-      )
-        .replace(/\s+/g, ' ')
-        .trim(),
     },
     icons: iconLinks(html, base),
   }
 }
 
-/** A page's title and description (empty when it can't be read). */
+/** A page's title (empty when it can't be read). */
 export async function previewPage(fetcher: Fetcher, url: string): Promise<PagePreview> {
   try {
     return (await readPage(fetcher, url)).preview
   } catch {
-    return { url, title: '', description: '' }
+    return { url, title: '' }
   }
 }
 
@@ -110,7 +106,7 @@ export interface Favicon {
 }
 
 /**
- * What a bookmark needs from its page, read once: its title and description, and (unless
+ * What a bookmark needs from its page, read once: its title, and (unless
  * `favicon` is false) its favicon, the first declared one that loads or `/favicon.ico`.
  */
 export async function readSite(
@@ -118,7 +114,7 @@ export async function readSite(
   url: string,
   options: { favicon?: boolean } = {},
 ): Promise<{ preview: PagePreview; favicon: Favicon | null }> {
-  let page: ReadPage = { preview: { url, title: '', description: '' }, icons: [] }
+  let page: ReadPage = { preview: { url, title: '' }, icons: [] }
   try {
     page = await readPage(fetcher, url)
   } catch {

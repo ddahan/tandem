@@ -651,9 +651,10 @@ why). Docs › Backups explains it all to people; this is the behavior.
   saved when left; its site and dates; the pages showing its card, as links; Open website,
   Delete and Done. ↵ in a one-line field saves and closes, Esc puts the field back and closes,
   and so does a click elsewhere (saving), except into the icon picker or the delete dialog.
-- **New**: a dialog with the address, name and description. Its name and description are read
-  from its page by the server (best effort, a few seconds at most), as its favicon; a page
-  already saved says so ("Use it" instead of Create).
+- **New**: a dialog with the address, name and description. Its name is read from its page by
+  the server (best effort, a few seconds at most), as its favicon; its description is only what
+  is typed (a page's own is often a blurb or its title again). A page already saved says so
+  ("Use it" instead of Create).
 - **Deleting** asks first (bookmarks have no trash), naming the pages that show its card, as
   links: they lose it (each page's history keeps the version with it, and an open note shows
   the change at once).
@@ -668,8 +669,8 @@ why). Docs › Backups explains it all to people; this is the behavior.
   The note only has a block naming it (` ```bookmark ` with `id: …`); a card whose bookmark is
   gone says so.
 - **Pasting an address** (http or https, alone, with nothing selected, outside code) with ⌘V
-  shows its bookmark's card there, made first when the page isn't saved yet (its name and
-  description read from it, as in the dialog; the card shows once saved, where the paste was).
+  shows its bookmark's card there, made first when the page isn't saved yet (its name read from
+  it, as in the dialog, and no description; the card shows once saved, where the paste was).
   ⌘⇧V pastes it as a link, as does ⌘V when bookmarks are off.
 - **Chrome extension** (`packages/extension`, shipped in the installed app's folder and loaded
   unpacked: Docs › Browser Extension). Its button (or ⌥⇧D) opens a popup with the page's name (its
