@@ -33114,7 +33114,7 @@ function createBackupRoutes(service) {
 
 // ../server/src/vault/web-pages.ts
 var TIMEOUT_MS = 5e3;
-var MAX_PAGE_BYTES = 1024 * 1024;
+var MAX_HEAD_BYTES = 1024 * 1024;
 var MAX_ICON_BYTES = 512 * 1024;
 var ICON_TYPES = {
   "image/png": "png",
@@ -33139,13 +33139,31 @@ async function bodyOf(response, max) {
   const data = new Uint8Array(await response.arrayBuffer());
   return data.byteLength > max ? null : data;
 }
+async function headOf(response) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+  let bytes2 = 0;
+  try {
+    while (bytes2 < MAX_HEAD_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes2 += value.byteLength;
+      html += decoder.decode(value, { stream: true });
+      if (/<\/head>/i.test(html.slice(-value.byteLength - 7))) break;
+    }
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+  return html.split(/<\/head>/i)[0] ?? "";
+}
 async function readPage(fetcher, url2) {
   const empty = { preview: { url: url2, title: "", description: "" }, icons: [] };
   const response = await get(fetcher, url2, "text/html,application/xhtml+xml");
   if (!response.ok || !/html/i.test(response.headers.get("content-type") ?? "")) return empty;
-  const data = await bodyOf(response, MAX_PAGE_BYTES);
-  if (!data) return empty;
-  const html = new TextDecoder().decode(data).split(/<\/head>/i)[0] ?? "";
+  const html = await headOf(response);
   const base = response.url || url2;
   return {
     preview: {
