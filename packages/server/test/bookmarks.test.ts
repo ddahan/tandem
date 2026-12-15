@@ -289,6 +289,29 @@ describe('bookmarks', () => {
     })
     expect(await vault.previewPage('https://nowhere.com/')).toMatchObject({ title: '' })
 
+    // A page of megabytes (a shop's): its head is read, the rest isn't loaded.
+    const encoder = new TextEncoder()
+    const chunks = [
+      '<html><head><title>MANDAL bed</title></he',
+      'ad><body>',
+      ...Array.from({ length: 300 }, () => 'x'.repeat(10_000)),
+    ]
+    let sent = 0
+    const big = (async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            const chunk = chunks[sent++]
+            if (chunk === undefined) controller.close()
+            else controller.enqueue(encoder.encode(chunk))
+          },
+        }),
+        { headers: { 'content-type': 'text/html', 'content-length': '3000050' } },
+      )) as typeof fetch
+    const shop = await createTestVault({ fetch: big })
+    expect(await shop.vault.previewPage('https://shop.com/')).toMatchObject({ title: 'MANDAL bed' })
+    expect(sent).toBeLessThan(10)
+
     // Its title, description and favicon, from one read of the page.
     const site = await add(vault, { url: 'https://site.com/' })
     expect(site).toMatchObject({ title: 'Site & co', description: 'All about "sites"' })

@@ -7,7 +7,8 @@ import type { PagePreview } from '@tandem/shared'
 export type Fetcher = typeof fetch
 
 const TIMEOUT_MS = 5000
-const MAX_PAGE_BYTES = 1024 * 1024
+/** How much of a page is read to find its head: pages run to megabytes, their heads rarely. */
+const MAX_HEAD_BYTES = 1024 * 1024
 const MAX_ICON_BYTES = 512 * 1024
 
 /** Image types a favicon may have, and the file extension they're kept with. */
@@ -38,6 +39,32 @@ async function bodyOf(response: Response, max: number): Promise<Uint8Array | nul
   return data.byteLength > max ? null : data
 }
 
+/**
+ * The page's head: its start, up to `</head>` (or the first `MAX_HEAD_BYTES`), read as it
+ * arrives and the rest left unloaded. A product page of a few megabytes has its title in the
+ * first kilobytes.
+ */
+async function headOf(response: Response): Promise<string> {
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let html = ''
+  let bytes = 0
+  try {
+    while (bytes < MAX_HEAD_BYTES) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      html += decoder.decode(value, { stream: true })
+      // From a little before the new text, in case `</head>` straddles two chunks.
+      if (/<\/head>/i.test(html.slice(-value.byteLength - 7))) break
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+  return html.split(/<\/head>/i)[0] ?? ''
+}
+
 interface ReadPage {
   preview: PagePreview
   /** Its favicons, as declared (`<link rel="icon">`), absolute. */
@@ -48,10 +75,7 @@ async function readPage(fetcher: Fetcher, url: string): Promise<ReadPage> {
   const empty = { preview: { url, title: '', description: '' }, icons: [] }
   const response = await get(fetcher, url, 'text/html,application/xhtml+xml')
   if (!response.ok || !/html/i.test(response.headers.get('content-type') ?? '')) return empty
-  const data = await bodyOf(response, MAX_PAGE_BYTES)
-  if (!data) return empty
-  // The head is enough, and pages can be long.
-  const html = new TextDecoder().decode(data).split(/<\/head>/i)[0] ?? ''
+  const html = await headOf(response)
   const base = response.url || url
   return {
     preview: {
