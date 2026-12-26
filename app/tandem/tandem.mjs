@@ -8837,8 +8837,8 @@ Databases (tables kept in Tandem; a note shows one with a \`\`\`database block)
 
 Bookmarks (links kept in Tandem, one per page; a note shows one with a \`\`\`bookmark block)
   bookmarks [query\u2026]            all bookmarks (unsorted ones marked), or those matching a query
-  bookmark-add <web address>    bookmark a page (title and description read from it unless
-                                given: --title, --description), its card at the end of the
+  bookmark-add <web address>    bookmark a page (title read from it unless given: --title;
+                                --description), its card at the end of the
                                 inbox note ("Unsorted") or of --note <note>; a page
                                 already bookmarked keeps its bookmark, its card put there
   bookmark-set <bookmark> [new address]
@@ -33160,7 +33160,7 @@ async function headOf(response) {
   return html.split(/<\/head>/i)[0] ?? "";
 }
 async function readPage(fetcher, url2) {
-  const empty = { preview: { url: url2, title: "", description: "" }, icons: [] };
+  const empty = { preview: { url: url2, title: "" }, icons: [] };
   const response = await get(fetcher, url2, "text/html,application/xhtml+xml");
   if (!response.ok || !/html/i.test(response.headers.get("content-type") ?? "")) return empty;
   const html = await headOf(response);
@@ -33170,9 +33170,6 @@ async function readPage(fetcher, url2) {
       url: url2,
       title: decodeEntities(
         metaContent(html, "og:title") ?? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? ""
-      ).replace(/\s+/g, " ").trim(),
-      description: decodeEntities(
-        metaContent(html, "description") ?? metaContent(html, "og:description") ?? ""
       ).replace(/\s+/g, " ").trim()
     },
     icons: iconLinks(html, base)
@@ -33182,11 +33179,11 @@ async function previewPage(fetcher, url2) {
   try {
     return (await readPage(fetcher, url2)).preview;
   } catch {
-    return { url: url2, title: "", description: "" };
+    return { url: url2, title: "" };
   }
 }
 async function readSite(fetcher, url2, options = {}) {
-  let page = { preview: { url: url2, title: "", description: "" }, icons: [] };
+  let page = { preview: { url: url2, title: "" }, icons: [] };
   try {
     page = await readPage(fetcher, url2);
   } catch {
@@ -44897,7 +44894,7 @@ ${items.filter((item) => item.date === d).map(agendaLine).join("\n")}`
     "add_bookmark",
     {
       title: "Add a bookmark",
-      description: 'Bookmarks a web page (its title, description and favicon read from it when not given), its card at the end of the inbox note ("Unsorted") or of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
+      description: 'Bookmarks a web page (its title and favicon read from it when not given; no description unless given), its card at the end of the inbox note ("Unsorted") or of `note`. A page already bookmarked keeps its bookmark: its card is put there all the same.',
       inputSchema: {
         url: external_exports.string(),
         title: external_exports.string().optional(),
@@ -61800,9 +61797,9 @@ var Vault = class {
     const found = await this.bookmarks.getMany(ids);
     return { noteId: row.id, bookmarks: ids.flatMap((id) => found.get(id) ?? []) };
   }
-  /** A web page's title and description, for a bookmark being made (empty when unreadable). */
+  /** A web page's title, for a bookmark being made (empty when unreadable). */
   async previewPage(url2) {
-    if (!this.fetcher) return { url: url2, title: "", description: "" };
+    if (!this.fetcher) return { url: url2, title: "" };
     return previewPage(this.fetcher, url2);
   }
   /**
@@ -61810,19 +61807,18 @@ var Vault = class {
    * asked (`place`; otherwise the editor puts it where it is typed). A page already bookmarked
    * isn't made again: its bookmark is used (`created` false), its card put there all the same
    * unless that note shows it. What isn't given is read from its page: its favicon (the
-   * extension sends the browser's), its title and description.
+   * extension sends the browser's) and its title; never its description.
    */
   async createBookmark(input2, icon, place = {}) {
     let favicon = icon ?? null;
-    const missing = icon === void 0 || !input2.title?.trim() || input2.description === void 0;
+    const missing = icon === void 0 || !input2.title?.trim();
     const url2 = webUrl(input2.url ?? "");
     if (missing && this.fetcher && url2 && !await this.bookmarks.findByUrl(url2)) {
       const site = await readSite(this.fetcher, url2, { favicon: icon === void 0 });
       if (icon === void 0) favicon = site.favicon;
       input2 = {
         ...input2,
-        title: input2.title?.trim() ? input2.title : site.preview.title,
-        description: input2.description ?? site.preview.description
+        title: input2.title?.trim() ? input2.title : site.preview.title
       };
     }
     return this.lock.run(async () => {
