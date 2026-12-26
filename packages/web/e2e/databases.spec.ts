@@ -598,7 +598,7 @@ test('inserts rows below another (its + or ⌘Enter) and moves them with ⌥↑ 
   await expect(cells.first()).toHaveValue('C')
   await cells.first().click()
   await page.keyboard.press('Alt+ArrowDown')
-  await expect(page.getByText('The table is sorted')).toBeVisible()
+  await expect(page.getByText('The table is sorted', { exact: true })).toBeVisible()
   await expect.poll(order).toEqual(['A', 'A2', 'A3', 'C', 'B'])
 })
 
