@@ -23,7 +23,7 @@ source, no admin rights: one command downloads the repository from github.com an
 | `app/`                       | The app people install (`tandem/`, built) and its `install.sh`                 |
 | `bin/tandem`                 | Runs the CLI in the running container, from the Mac                            |
 | `td`                         | The one command for development (`./td` alone lists the commands)              |
-| `compose.yaml`, `Dockerfile` | The app as the owner runs it                                                   |
+| `compose.yaml`, `Dockerfile` | The app in Docker (not the owner's: see Commands)                              |
 | `compose.dev.yaml`           | Development toolchain (Node, pnpm, Chromium) and dev servers                   |
 | `site/`                      | The website (tandem.w3lt.org: the landing page alone), deployed with DokWalt   |
 | `docs/`                      | SPEC (behavior), architecture, agents guide                                    |
@@ -44,14 +44,21 @@ There is **no Node on the Mac**: Node and pnpm run in Docker, through `./td`.
 | Page switch benchmark             | `./td pnpm --filter @tandem/web bench [tabs]` (after a web build: click to note shown)     |
 | Format / lint                     | `./td format` · `./td lint`                                                                |
 | Any pnpm command                  | `./td pnpm <args>`, e.g. `./td pnpm --filter @tandem/web add <dep>`                        |
-| The real app (the owner's)        | `./td start` · `./td stop` · `./td logs` (http://localhost:3864)                           |
+| The owner's app (installed)       | `TANDEM_NO_OPEN=1 sh app/install.sh` updates it to `app/tandem/` (http://localhost:3864)   |
+| The app in Docker                 | `./td start` · `./td stop` · `./td logs` (port: `TANDEM_PORT` in `.env`, 3864 by default)  |
 | The website                       | `cd site && dokwalt deploy` (https://tandem.w3lt.org, see `site/README.md`)                |
 | Rebuild the toolchain image       | `./td setup` (after changing `compose.dev.yaml`)                                           |
 | The app people install            | `./td release`, into `app/tandem/` (checked on Node 22.16 and `app/node.env`'s)            |
 | The Node the installer downloads  | `./td node-pin <version>` (`app/node.env`: version and checksums)                          |
 
-The owner's app (port 3864) and the dev servers (3010/3011) can run at the same time; they use
-different data folders. **Never point the dev servers or tests at the owner's data folder.**
+**The owner's app is the installed one** (`app/install.sh`: run outside Docker, started at
+login), not the one in Docker: `./td start` doesn't update it. Update it only when the owner
+asks, from a release, then check the version it serves:
+`curl -s http://localhost:3864/ | grep -o 'version:"[^"]*"'`.
+
+The owner's app (port 3864), the app in Docker (on another port) and the dev servers (3010/3011)
+can run at the same time; they use different data folders. **Never point the dev servers or tests
+at the owner's data folder.**
 
 ## Conventions
 
@@ -141,7 +148,8 @@ A change is done when:
 4. Server and shared code keep at least 80% line coverage (enforced by their `test` scripts,
    so by `./td check`).
 5. If dependencies, the Dockerfile, compose files or entry points changed: `./td start` builds,
-   and the app answers on http://localhost:3864. If the server's start-up, the standalone
+   and the app in Docker answers on its port (`docker compose port app 3864`; not 3864 itself,
+   where the owner's app answers), then `./td stop`. If the server's start-up, the standalone
    package or `app/install.sh` changed: `./td release` passes (it checks the app on Node 22.16
    and `app/node.env`'s). Commit `app/tandem/` only for a release; otherwise `git restore app/tandem`.
 6. A visible change was checked in a browser (dev servers), in light and dark mode.
