@@ -27,6 +27,7 @@ import { ListKeys } from './list-keys'
 import { NestedOrderedList } from './ordered-list'
 import { ListMarkers } from './list-markers'
 import { NoteParagraph } from './paragraph'
+import { PasteImage } from './paste-image'
 import { PasteUrl } from './paste-url'
 import { Todos } from './todos'
 import { suggestionOpen } from './suggestions'
@@ -149,11 +150,19 @@ export function createExtensions(options: ExtensionOptions = {}): AnyExtension[]
     FileHandler.configure({
       onDrop: (editor, files, pos) => options.onFiles?.(editor, files, pos),
       onPaste: (editor, files, htmlContent) => {
-        // Pasted HTML with images (from a web page) is handled by the editor itself.
+        // Pasted HTML (a passage of a web page, a table) is handled by the editor itself; an image
+        // alone, by PasteImage.
         if (htmlContent) return
         options.onFiles?.(editor, files, null)
       },
     }),
+    ...(options.onFiles
+      ? [
+          PasteImage.configure({
+            onFiles: (editor, files) => options.onFiles?.(editor, files, null),
+          }),
+        ]
+      : []),
     ...(options.onEscape ? [escapeOut(options.onEscape)] : []),
     ...(options.onPasteUrl ? [PasteUrl.configure({ onPasteUrl: options.onPasteUrl })] : []),
   ]

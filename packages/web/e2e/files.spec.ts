@@ -191,6 +191,37 @@ test('a file card pasted from another note is copied into this one', async ({ pa
   expect(await files(page, from.id)).toEqual(['d.txt'])
 })
 
+test('an image copied from a web page is kept with the note', async ({ page }) => {
+  const note = await createNote(page.request, 'Fm web image', 'Here.')
+  await openNote(page, note.id)
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.press('End')
+  // What the browser's Copy image puts on the clipboard: the image, and HTML with its address.
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 8
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
+    const data = new DataTransfer()
+    data.items.add(new File([blob!], 'image.png', { type: 'image/png' }))
+    data.setData(
+      'text/html',
+      '<meta charset="utf-8"><img src="https://site.invalid/a" alt="a.png">',
+    )
+    const editor = document.querySelector('.ProseMirror')!
+    editor.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    )
+  })
+  await expect.poll(() => files(page, note.id)).toEqual(['image.png'])
+  const image = page.locator('.ProseMirror img')
+  await expect(image).toHaveCount(1)
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(8)
+  await waitSaved(page)
+  const content = await noteContent(page.request, note.id)
+  expect(content).toContain('Fm%20web%20image.assets/image.png')
+  expect(content).not.toContain('site.invalid')
+})
+
 test('files: pasted on a page of the tree, or dragged onto one', async ({ page }) => {
   const from = await createNote(
     page.request,
