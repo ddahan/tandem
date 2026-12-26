@@ -174,7 +174,8 @@ inside OneDrive so that it is backed up and synced.
   folder and inserted at the drop point: an image, or a link to the file, alone on its line
   (a card) in an empty line or at the end of one, in the sentence (a chip) in the middle of
   one. Files over 10 MB ask for confirmation first. No maximum size. An image copied from a web
-  page (Copy image) is pasted as a file too, never as a link to the site's own.
+  page (Copy image) is pasted as a file too, never as a link to the site's own. A file that
+  takes the name of one deleted shows itself at once, never the old one.
   - **File cards**: a link to an attachment alone in its paragraph (spaces aside) is shown as
     a card, as a bookmark card (see Interaction patterns): the file's picture, big (an image
     itself or a PDF's first page, drawn once the note is shown, with its type's icon small over

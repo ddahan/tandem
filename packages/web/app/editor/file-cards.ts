@@ -17,6 +17,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { formatDateTime, formatSize, isImageFile } from '@tandem/shared'
 import { isAttachmentHref } from './file-chips'
 import { fileIconSvg } from '../utils/file-icons'
+import { shownAddress } from '../utils/file-versions'
 import { pdfThumbnail } from '../utils/pdf-thumbnail'
 
 /** What a card shows of its file, when the note knows it (one of its own attachments). */
@@ -126,7 +127,7 @@ function mediaElement(file: FileCardFile, info: FileCardInfo | undefined): HTMLE
   }
   if (isImageFile(name)) {
     const image = document.createElement('img')
-    image.src = file.href
+    image.src = shownAddress(file.href)
     image.alt = ''
     image.loading = 'lazy'
     image.decoding = 'async'

@@ -11,6 +11,7 @@ import { attachmentMarkdown, type Attachment } from '@tandem/shared'
 import { onClickOutside } from '@vueuse/core'
 import type { MaybeRefOrGetter } from 'vue'
 import { previewKindOf } from '~/utils/file-preview'
+import { noteFileVersions, shownAddress } from '~/utils/file-versions'
 import { filesPrefix } from '~/utils/markdown-paths'
 import { clickRow, emptySelection } from '~/utils/tree-selection'
 import { FILES_DRAG_TYPE } from '~/composables/usePasteboard'
@@ -48,9 +49,11 @@ export function useFileList(options: FileListOptions) {
   const shown = () => options.shown?.() ?? files.value
 
   async function load() {
-    files.value = await unwrap(
-      api.notes[':id'].attachments.$get({ param: { id: nodeId() } }),
-    ).catch(() => [])
+    const list = await unwrap(api.notes[':id'].attachments.$get({ param: { id: nodeId() } })).catch(
+      () => [],
+    )
+    noteFileVersions(list)
+    files.value = list
     loaded.value = true
     const names = new Set(files.value.map((a) => a.name))
     if (selection.value.ids.some((name) => !names.has(name)))
@@ -513,6 +516,7 @@ function escapeHtml(text: string) {
   return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 }
 
-const url = (file: Attachment) => `/files/${file.path.split('/').map(encodeURIComponent).join('/')}`
+const url = (file: Attachment) =>
+  shownAddress(`/files/${file.path.split('/').map(encodeURIComponent).join('/')}`)
 
 const previewable = (file: Attachment) => previewKindOf(file.name) !== 'none'

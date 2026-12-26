@@ -4,6 +4,7 @@
 // width it was given. A double click opens it (`onOpen`: the note shows it full screen).
 import { Image, type ImageOptions } from '@tiptap/extension-image'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { shownAddress } from '../utils/file-versions'
 
 export interface OpenedImage {
   src: string
@@ -42,16 +43,25 @@ export const ResizableImage = Image.extend<ResizableImageOptions>({
   // TipTap's node view sets the width only when created (and while dragging): the width shown
   // follows the node's here, so that it is the one saved, after a resize (the drag could leave
   // it wider than the column allowed) or a change from outside (an agent's).
+  // The image is shown from its address's current version (file-versions.ts), as TipTap's view
+  // sets the plain one each time.
   addNodeView() {
     const create = this.parent?.()
     if (!create) return null
     return (props) => {
       const view = create(props)
+      const imageOf = () => (view.dom instanceof HTMLElement ? view.dom.querySelector('img') : null)
+      const showVersion = (src: unknown) => {
+        const shown = typeof src === 'string' ? shownAddress(src) : src
+        if (shown !== src) imageOf()?.setAttribute('src', String(shown))
+      }
+      showVersion(props.node.attrs.src)
       const update = view.update?.bind(view)
       if (!update) return view
       view.update = (node, ...rest) => {
         if (!update(node, ...rest)) return false
-        const image = view.dom instanceof HTMLElement ? view.dom.querySelector('img') : null
+        showVersion(node.attrs.src)
+        const image = imageOf()
         const width = node.attrs.width as number | null
         if (image) image.style.width = width ? `${width}px` : ''
         return true

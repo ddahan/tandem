@@ -222,6 +222,45 @@ test('an image copied from a web page is kept with the note', async ({ page }) =
   expect(content).not.toContain('site.invalid')
 })
 
+test('an image pasted after another was deleted with its file shows itself, not the old one', async ({
+  page,
+}) => {
+  const note = await createNote(page.request, 'Fm image again', 'Here.')
+  await openNote(page, note.id)
+  const image = page.locator('.ProseMirror img')
+  const width = () => image.evaluate((img: HTMLImageElement) => img.naturalWidth)
+  // A pasted image is always named image.png by the browser.
+  const paste = async (size: number) => {
+    await page.locator('.ProseMirror p').first().click()
+    await page.keyboard.press('End')
+    await page.evaluate(async (side) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = side
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve))
+      const data = new DataTransfer()
+      data.items.add(new File([blob!], 'image.png', { type: 'image/png' }))
+      document
+        .querySelector('.ProseMirror')!
+        .dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        )
+    }, size)
+    await expect(image).toHaveCount(1)
+  }
+  await paste(40)
+  await expect.poll(width).toBe(40)
+  await image.click()
+  await page.keyboard.press('Backspace')
+  await page.getByRole('button', { name: 'Delete the file' }).click()
+  await expect.poll(() => files(page, note.id)).toEqual([])
+  await paste(60)
+  await expect.poll(width).toBe(60)
+  await waitSaved(page)
+  expect(await noteContent(page.request, note.id)).toContain(
+    '(Fm%20image%20again.assets/image.png)',
+  )
+})
+
 test('files: pasted on a page of the tree, or dragged onto one', async ({ page }) => {
   const from = await createNote(
     page.request,

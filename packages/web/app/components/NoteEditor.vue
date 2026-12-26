@@ -59,6 +59,7 @@ import {
 } from '~/editor/file-cards'
 import { wikiLinkStatusKey, type WikiLinkAttributes } from '~/editor/wiki-link'
 import { currentHeading, scrollParent } from '~/utils/current-heading'
+import { noteFileVersions, shownAddress } from '~/utils/file-versions'
 import { filesPrefix, normalizeMarkdown } from '~/utils/markdown-paths'
 import { announce } from '~/composables/useServerEvents'
 
@@ -195,7 +196,7 @@ function previewFile(file: FileCardFile) {
   const info = noteFiles.value.get(file.href)
   const details = [name === file.title ? '' : name, info ? formatSize(info.size) : '']
   previewed.value = {
-    src: file.href,
+    src: shownAddress(file.href),
     name: file.title,
     description: details.filter(Boolean).join(' · ') || undefined,
   }
@@ -301,6 +302,7 @@ async function loadFiles() {
     api.notes[':id'].attachments.$get({ param: { id: props.noteId } }),
   ).catch(() => null)
   if (!list) return
+  noteFileVersions(list)
   const prefix = filesPrefix(props.notePath)
   noteFiles.value = new Map(list.map((file) => [`${prefix}${file.markdownPath}`, file]))
   const editor = editorRef.value?.editor
@@ -390,6 +392,7 @@ async function uploadFiles(editor: CoreEditor, files: File[], pos: number | null
       const attachment = await unwrap(
         api.notes[':id'].attachments.$post({ param: { id: props.noteId }, form: { file } }),
       )
+      noteFileVersions([attachment])
       if (folder) continue
       const src = `${filesPrefix(props.notePath)}${attachment.markdownPath}`
       // A file deleted earlier may come back under its name: this one is new, it stays.
@@ -580,6 +583,7 @@ async function bringFiles(editor: Editor, hrefs: string[]) {
         pasteboard.clear()
         announce({ type: 'cards-changed', id: fromId })
       }
+      noteFileVersions(files)
       for (const [i, file] of files.entries()) {
         targets.set(sourceHrefs[i]!, `${filesPrefix(props.notePath)}${file.markdownPath}`)
         restored.push(file.name)

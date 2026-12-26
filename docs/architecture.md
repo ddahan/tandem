@@ -757,6 +757,9 @@ Switching to a restored folder reuses the notes folder switch (`useNotesFolderSw
   undo history, the file marked deleted: the editor and its history stay, where resetting it
   lost every undo step), elsewhere (Markdown view, a read-only editor) from the Markdown
   (`removeAttachmentLinks`).
+- A file is shown from `shownAddress` (`utils/file-versions.ts`): the browser keeps the images a
+  window has shown by address, so one that takes a deleted file's name (`image.png`, as pasted
+  images are) is shown with `?v=…`. The document and the Markdown keep the plain address.
 - Deleted files stay deleted (`DeletedFiles` in `editor/file-chips.ts`): the editor's state
   keeps the names deleted while it is open (the editor marks them after each delete, the Files
   panel through `fileDeleted`; an upload under the same name, or content set from outside that
